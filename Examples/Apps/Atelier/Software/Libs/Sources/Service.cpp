@@ -1,6 +1,6 @@
 #include "Service.hpp"
 #include "Commands.hpp"
-#include "AppConfigFields.hpp"
+#include "AtelierShared.hpp"
 
 #include "SDK/Messages/MessageGuard.hpp"
 #include "SDK/Messages/CommandMessages.hpp"
@@ -61,31 +61,8 @@ void readLocalTime(std::tm &out)
 #endif
 }
 
-// Days since 1970-01-01 for a civil date (Hinnant's algorithm).
-constexpr int32_t daysFromCivil(int32_t y, int32_t m, int32_t d)
-{
-    y -= m <= 2;
-    const int32_t era = (y >= 0 ? y : y - 399) / 400;
-    const int32_t yoe = y - era * 400;
-    const int32_t doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1;
-    const int32_t doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    return era * 146097 + doe - 719468;
-}
-
-int32_t localDay(const std::tm &t)
-{
-    return daysFromCivil(t.tm_year + 1900, t.tm_mon + 1, t.tm_mday);
-}
-
-// Each local day gets the next face in table order.
-uint8_t faceForDay(int32_t daysSinceEpoch, uint8_t count)
-{
-    return static_cast<uint8_t>(daysSinceEpoch % count);   // days since 1970 are positive
-}
-
-static_assert(daysFromCivil(1970, 1, 1) == 0, "epoch");
-static_assert(daysFromCivil(2028, 3, 1) - daysFromCivil(2028, 2, 28) == 2, "leap day");
-static_assert(daysFromCivil(2026, 12, 1) - daysFromCivil(2026, 11, 30) == 1, "month edge");
+using AtelierShared::faceForDay;
+using AtelierShared::localDay;
 
 bool usesSource(uint8_t face, CustomMessage::Source src)
 {
@@ -102,22 +79,27 @@ uint16_t permille(uint32_t value, uint32_t goal)
     return goal > 0 ? static_cast<uint16_t>(std::min<uint64_t>(1000, uint64_t(value) * 1000 / goal)) : 0;
 }
 
-// face: 0 = rotate, 1..N = fixed face in table order. No good read yet, or a face number not built yet, rotates.
-uint8_t chooseFace(SDK::Kernel &kernel, const std::tm &local, int32_t &fixed)
+// Order: simulator override, the picker's shared file, daily rotation.
+// File value 0 = rotate, 1..N = fixed face in table order. No good read yet rotates.
+static_assert(AtelierShared::kMaxFace == CustomMessage::FACE_COUNT, "shared face range out of step with the table");
+
+uint8_t chooseFace(SDK::Kernel &kernel, const std::tm &local, int32_t &shared)
 {
 #ifdef ATELIER_SIM_SAMPLES
     if (const char *index = std::getenv("ATELIER_SIM_FACE")) {
         return static_cast<uint8_t>(std::atoi(index) % CustomMessage::FACE_COUNT);
     }
 #endif
-    // A fresh read each time: a running app otherwise never sees a change made on the phone.
-    SDK::AppConfig config(kernel, AtelierConfig::kFileName, AtelierConfig::kFields, AtelierConfig::kFieldCount);
-    // Keep the last good value: a read that lands in the middle of a phone write must not drop to rotation.
-    if (config.isLoaded()) {
-        fixed = config.getInt("face");
+    // The picker's choice wins; 0 there means rotate, chosen on purpose. A failed read keeps the last good value.
+    const int32_t fromFile = AtelierShared::readFace(kernel.fs);
+    if (fromFile >= 0) {
+        shared = fromFile;
     }
-    if (fixed >= 1 && fixed <= CustomMessage::FACE_COUNT) {
-        return static_cast<uint8_t>(fixed - 1);
+    if (shared == 0) {
+        return faceForDay(localDay(local), CustomMessage::FACE_COUNT);
+    }
+    if (shared >= 1) {
+        return static_cast<uint8_t>(shared - 1);
     }
     return faceForDay(localDay(local), CustomMessage::FACE_COUNT);
 }
@@ -272,7 +254,7 @@ bool Service::updateFace(const std::tm &local)
         mClimb = 0;   // a new local day; the daily step counter resets on its own
     }
     mDay = day;
-    const uint8_t wanted = chooseFace(mKernel, local, mFixed);
+    const uint8_t wanted = chooseFace(mKernel, local, mShared);
     if (!mFaceSet || wanted != mFace) {
         LOG_INFO("face %u -> %u\n", static_cast<unsigned>(mFace), static_cast<unsigned>(wanted));
         mFaceSet = true;

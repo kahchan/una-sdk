@@ -25,7 +25,7 @@ Registers read as a share of your own daily goals (from the watch settings). A r
 
 ## How it works
 
-- **A different watch each day.** The face changes at local midnight, like picking a different watch from your watch box.
+- **A different watch each day, or your pick.** The face changes at local midnight, like picking a different watch from your watch box. The companion **Atelier Picker** app (`Examples/Apps/AtelierPicker`) shows each face full size: L1/L2 browse, R1 picks, R2 goes back, and "Rotate daily" returns to the roll. The two apps share the choice through the watch's `SharedData` folder.
 - **Made for this screen.** Every face is drawn for the 240 × 240, 64-colour display: hard edges, a pixel font for small text, odd-width hands that turn about one centre pixel.
 - **Eight faces in one small app.** The dials are stored as compressed colour runs (about 45 KB for all eight) and painted straight from that data, so nothing large sits in memory.
 - **Power.** The face updates once a minute and only listens to the sensors the current face shows.

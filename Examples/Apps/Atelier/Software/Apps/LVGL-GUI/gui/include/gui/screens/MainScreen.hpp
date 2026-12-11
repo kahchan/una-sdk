@@ -4,13 +4,12 @@
 #include "lvgl.h"
 
 #include "gui/faces/FaceTable.hpp"
-#include "gui/model/Model.hpp"
 #include "gui/model/ModelListener.hpp"
 
 class MainScreen : public ModelListener
 {
 public:
-    explicit MainScreen(Model& model);
+    MainScreen();
 
     lv_obj_t* root() const { return mRoot; }
 

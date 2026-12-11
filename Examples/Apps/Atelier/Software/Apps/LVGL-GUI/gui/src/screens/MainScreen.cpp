@@ -35,7 +35,7 @@ constexpr int32_t kCentre = 120;
 
 } // namespace
 
-MainScreen::MainScreen(Model& model)
+MainScreen::MainScreen()
 {
     mRoot = lv_obj_create(nullptr);
     lv_obj_remove_flag(mRoot, LV_OBJ_FLAG_SCROLLABLE);
@@ -50,7 +50,6 @@ MainScreen::MainScreen(Model& model)
     mHub    = makeImage(mRoot);
 
     onFace(0);
-    model.bind(this);
 }
 
 void MainScreen::onFace(uint8_t index)

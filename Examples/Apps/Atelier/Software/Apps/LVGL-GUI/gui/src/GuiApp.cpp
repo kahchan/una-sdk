@@ -20,6 +20,7 @@ extern "C" void una_lvgl_app_init(void)
 {
     SDK::LVGL::Draw::init();
     Model*      model  = new (sModelStorage) Model();
-    MainScreen* screen = new (sScreenStorage) MainScreen(*model);
+    MainScreen* screen = new (sScreenStorage) MainScreen();
+    model->bind(screen);
     lv_screen_load(screen->root());
 }

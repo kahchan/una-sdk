@@ -63,7 +63,7 @@ private:
     uint32_t                mGoalAt = 0;
     uint32_t                mFaceAt = 0;
     int32_t                 mDay = 0;
-    int32_t                 mFixed = 0;   // last good config `face`; 0 = rotate
+    int32_t                 mShared = -1;   // last good ../SharedData/atelier.json face; -1 = not set
 };
 
 #endif // SERVICE_HPP

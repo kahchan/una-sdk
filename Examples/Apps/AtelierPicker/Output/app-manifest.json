@@ -1,0 +1,23 @@
+{
+  "manifest_version": 1,
+  "type": [
+    "utility"
+  ],
+  "name": "Atelier Picker",
+  "icon": "Resources/icon_60x60.png",
+  "binary": "AtelierPicker_0.1.0.uapp",
+  "appVersion": "0.1.0",
+  "minKernelVersion": "1.4.0",
+  "requiredHardware": [],
+  "stravaExport": false,
+  "description": "Choose your Atelier watch face: browse the eight faces at full size with L1 and L2, pick one with R1, or choose Rotate daily. Needs the Atelier clockface. Built and tested in the simulator on a Mac.",
+  "id": "0000000000000000",
+  "supportsLaps": false,
+  "supportsDistance": false,
+  "supportsTrack": false,
+  "supportsHeartbeat": false,
+  "supportsElevation": false,
+  "supportsStep": false,
+  "supportsSpeed": "none",
+  "customMeasures": []
+}

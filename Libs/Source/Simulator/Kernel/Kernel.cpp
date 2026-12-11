@@ -14,7 +14,14 @@
 #include "SDK/GUI/Button.hpp"
 #include <SDK/Messages/MessageGuard.hpp>
 
-static constexpr char sFsPath[] = "../../../../../Output/";
+#include <cstdlib>
+
+// UNA_SIM_FS (ending in '/') overrides the root, so two simulators can share a ../SharedData.
+static const char* fsPath()
+{
+    const char* env = std::getenv("UNA_SIM_FS");
+    return env ? env : "../../../../../Output/";
+}
 
 namespace SDK::Simulator
 {
@@ -23,7 +30,7 @@ Kernel::Kernel(const char* name)
     : mName(name)
     , mLogger()
     , mAppMemory()
-    , mFilesystem(sFsPath)
+    , mFilesystem(fsPath())
     , mISystem(nullptr)
     , mILogger(&mLogger)
     , mIAppMemory(&mAppMemory)

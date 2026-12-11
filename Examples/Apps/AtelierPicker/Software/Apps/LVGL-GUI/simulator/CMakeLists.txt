@@ -65,8 +65,7 @@ target_include_directories(AtelierPickerSimulator PRIVATE
 target_compile_definitions(AtelierPickerSimulator PRIVATE
     ${UNA_SDK_DEFINES_SIMULATOR}
     ${UNA_SDK_DEFINES_GUI_LVGL}
-    # TODO: placeholder id, replace with a real unique APP_ID before upload
-    APP_ID="0000000000000000"
+    APP_ID="F2F8ADAFBEF48CF5"
     ATELIER_SIM_SAMPLES=1
     ATELIER_MEASURE=1
     UNA_LVGL_FRAME_STATS=1

@@ -6,8 +6,7 @@ set(APP_USER_NAME "Atelier Picker")
 set(APP_FILE_NAME "AtelierPicker")
 set(APP_TYPE "Utility")
 set(DEV_ID "UNA")
-# TODO: placeholder id, replace with a real unique APP_ID before upload
-set(APP_ID "0000000000000000")
+set(APP_ID "F2F8ADAFBEF48CF5")
 # Pinned rather than taken from apps-v* git tags; bump it for every store upload
 set(BUILD_VERSION "0.1.0")
 set(RESOURCES_PATH "${CMAKE_CURRENT_SOURCE_DIR}/../../../Resources")

@@ -2,9 +2,9 @@
 
 **Get fitter in 2027. Measure it monthly.**
 
-▶ **[Watch the demo (28 s, sound on)](demo.mp4)** — real simulator frames, with the watch's own beeps.
+![Demo: count-in, the sweep hand pacing shuttles, a level change, 1 MISS, the result and History](demo.gif)
 
-![Get fitter in 2027. Measure it monthly.](gallery/01_shuttle.png)
+▶ **[Download the demo with sound (MP4, 28 s)](https://raw.githubusercontent.com/kahchan/una-sdk/shuttle/Examples/Apps/Shuttle/Output/assets/demo.mp4)**: the same real simulator frames, with the watch's own beeps.
 
 ## What it does
 

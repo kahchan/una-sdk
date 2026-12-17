@@ -1,0 +1,23 @@
+{
+  "manifest_version": 1,
+  "type": [
+    "utility"
+  ],
+  "name": "Intermezzo",
+  "icon": "Resources/icon_60x60.png",
+  "binary": "Intermezzo_0.1.0.uapp",
+  "appVersion": "0.1.0",
+  "minKernelVersion": "1.4.0",
+  "requiredHardware": [],
+  "stravaExport": false,
+  "description": "A quiet nudge to stand up and walk, for desk days. Intermezzo watches how long you sit. After about 30 minutes it taps your wrist and asks for a 2-minute walk, timed to :20 or :50 past the hour when it can, so the break fits between calls. Walk, and a row of 12 pins fills as you move; at 9 pins the break counts and the watch goes back to your day. Not now? R2 asks again in 15 minutes, up to two times. Your whole day shows as a grid of 144 pins, one for each 10 minutes: moves fill in, long sits stay empty, missed breaks are marked. The day face has no text until you press R1. Choose black and amber, or a punch-card face (press R1, then L1). It asks only in the hours and days you set (weekdays 09:00–17:30 at first; press R1, then L2 for HOURS), and stays quiet when you are already walking.",
+  "id": "5961B0B24EE509D1",
+  "supportsLaps": false,
+  "supportsDistance": false,
+  "supportsTrack": false,
+  "supportsHeartbeat": false,
+  "supportsElevation": false,
+  "supportsStep": false,
+  "supportsSpeed": "none",
+  "customMeasures": []
+}

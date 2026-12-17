@@ -10,7 +10,7 @@
   "minKernelVersion": "1.4.0",
   "requiredHardware": [],
   "stravaExport": false,
-  "description": "The 20 m beep test on your wrist, on a vintage track stopwatch dial. A beep and a buzz at every shuttle, a triple beep at each new level, and a sweep hand that paces you down the lane. Press a button when you miss a line; two in a row end the test. Shows your level, distance and estimated VO2max, and keeps your last 10 results. Mark out your own 20 m course; no GPS needed.",
+  "description": "The 20 m beep test on your wrist, on a vintage track stopwatch dial. A beep and a buzz at every shuttle, a triple beep at each new level, and a sweep hand that paces you down the lane. Press a button when you miss a line; two in a row end the test. Shows your level, distance, estimated VO2max and peak heart rate, and keeps your last 10 results. Mark out your own 20 m course; no GPS needed.",
   "id": "E86A7B51729C37DE",
   "supportsLaps": false,
   "supportsDistance": false,

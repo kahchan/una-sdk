@@ -7,6 +7,9 @@
 #include <ctime>
 
 #include "SDK/Messages/MessageGuard.hpp"
+#include "SDK/Messages/SensorLayerMessages.hpp"
+#include "SDK/SensorLayer/SensorDataBatch.hpp"
+#include "SDK/SensorLayer/DataParsers/SensorDataParserHeartRate.hpp"
 #include "SDK/Messages/MessageTypes.hpp"
 
 #define LOG_MODULE_PRX      "Service"
@@ -54,11 +57,24 @@ void Service::run()
             continue;
         }
         const SDK::MessageType::Type type = msg->getType();
+        if (type == SDK::MessageType::EVENT_SENSOR_LAYER_DATA && mTest.active()) {
+            auto event = static_cast<SDK::Message::Sensor::EventData *>(msg);
+            if (mHr.matchesDriver(event->handle)) {
+                SDK::Sensor::DataBatch batch(event->data, event->count, event->stride);
+                for (uint16_t i = 0; i < batch.size(); ++i) {
+                    SDK::SensorDataParser::HeartRate p(batch[i]);
+                    if (p.isDataValid() && p.getBpm() > mPeakHr) {
+                        mPeakHr = p.getBpm() > 255.f ? 255 : static_cast<uint8_t>(p.getBpm());
+                    }
+                }
+            }
+        }
         mKernel.comm.releaseMessage(msg);
 
         drain();
         const uint32_t at = mKernel.sys.getTimeMs();
         if (type == SDK::MessageType::COMMAND_APP_STOP || type == SDK::MessageType::COMMAND_APP_NOTIF_GUI_STOP) {
+            mHr.disconnect();
             if (mBacklightHeld) {
                 backlight(false);
             }
@@ -83,7 +99,11 @@ void Service::run()
             snapshot();
         } else if (type == CustomMessage::START) {
             mTest.start(at);
+            mPeakHr = 0;
             drain();   // fires COUNT 5 at once, so the first snapshot has count 5
+            if (!mHr.isConnected()) {
+                mHr.connect();   // after the buzz: two blocking round trips
+            }
         } else if (type == CustomMessage::MISS) {
             const auto r = mTest.miss(at);
             if (r == Shuttle::Test::FIRST_MISS) {
@@ -179,11 +199,11 @@ void Service::loadHistory()
 #ifdef SHUTTLE_SIM
     // SHUTTLE_SIM_SEED=1: the canvas's sample rows (14 DEC 9-3 newest); in memory only.
     if (std::getenv("SHUTTLE_SIM_SEED")) {
-        static const uint8_t rows[10][4] = {{9, 11, 3, 9}, {13, 11, 6, 1}, {17, 11, 6, 5}, {21, 11, 7, 4}, {25, 11, 7, 7},
-                                            {29, 11, 7, 9}, {3, 12, 8, 2}, {7, 12, 8, 6}, {11, 12, 8, 8}, {14, 12, 9, 3}};
+        static const uint8_t rows[10][5] = {{9, 11, 6, 1, 178}, {13, 11, 6, 5, 181}, {17, 11, 6, 8, 183}, {21, 11, 7, 4, 184}, {25, 11, 7, 7, 186},
+                                            {29, 11, 7, 9, 188}, {3, 12, 8, 2, 190}, {7, 12, 8, 6, 194}, {11, 12, 8, 8, 193}, {14, 12, 9, 3, 196}};
         mHistory = Shuttle::History();
         for (const auto &r : rows) {
-            mHistory.add({26, r[1], r[0], r[2], r[3], 0});
+            mHistory.add({26, r[1], r[0], r[2], r[3], r[4]});
         }
     }
 #endif
@@ -231,10 +251,13 @@ void Service::snapshot()
         localtime_r(&utc, &t);
 #endif
         mHistory.add({static_cast<uint8_t>(t.tm_year > 100 ? t.tm_year - 100 : 0), static_cast<uint8_t>(t.tm_mon + 1),
-                      static_cast<uint8_t>(t.tm_mday), mTest.scoreLevel(), mTest.scoreShuttle(), 0});
+                      static_cast<uint8_t>(t.tm_mday), mTest.scoreLevel(), mTest.scoreShuttle(), mPeakHr});
         saveHistory();
     }
     if (mTest.active() != mBacklightHeld) {
+        if (!mTest.active()) {
+            mHr.disconnect();
+        }
         backlight(mTest.active());
     }
     if (!mGui) {
@@ -260,6 +283,7 @@ void Service::snapshot()
         m->scoreShuttle = mTest.scoreShuttle();
         m->distance = static_cast<uint16_t>(mTest.distance());
         m->vo2Tenths = static_cast<int16_t>(mTest.vo2Tenths());
+        m->peakHr = mPeakHr;
     }
     m.send();
 }

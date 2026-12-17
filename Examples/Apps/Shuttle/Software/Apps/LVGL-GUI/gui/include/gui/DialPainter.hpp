@@ -10,11 +10,12 @@ struct DialView {
     uint8_t shuttles = 7;     // run: shuttles in this level, 7-15
     uint8_t warning = 0;      // run: 1 MISS
     uint8_t count = 1;        // count-in: 1-5
-    char score[8] = "";       // result: "L-S", metres, VO2max
+    char score[8] = "";       // result: "L-S", metres, VO2max, peak HR
     char metres[8] = "";
     char vo2[8] = "";
-    uint8_t rows = 0;         // history: rows to paint, each date / level-shuttle / VO2max
-    char hist[10][3][8] = {};
+    char hr[8] = "";
+    uint8_t rows = 0;         // history: rows to paint, each date / level-shuttle / VO2max / HR
+    char hist[10][4][8] = {};
 };
 
 // One painter; its state is file-static.

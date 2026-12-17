@@ -7,7 +7,7 @@
 
 using namespace Shuttle;
 
-Result res(uint8_t n) { return {26, 12, n, uint8_t(1 + n % 21), n, 0}; }
+Result res(uint8_t n) { return {26, 12, n, uint8_t(1 + n % 21), n, uint8_t(150 + n)}; }
 
 int main() {
     History h;

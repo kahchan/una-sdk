@@ -14,7 +14,7 @@ struct ShuttleAssets {
     uint8_t nameX, nameY; Sprite name[2];  // SHUTTLE, 1 MISS
     uint8_t digitX, digitY; Sprite digit[5];   // 1..5
     GlyphStyle big, metres, vo2;           // result
-    GlyphStyle histDate, histLs, histVo2;  // history rows: Tiny5 grey, Barlow 13 black, Barlow 13 red
+    GlyphStyle histDate, histLs, histVo2;  // history rows: Tamzen 7x14, grey date, black L-S and HR, red VO2max; dx from the left edge
     HandImage sweep, sweepHub, levelHand, shuttleHand;   // hands are exported pointing at 12
 };
 

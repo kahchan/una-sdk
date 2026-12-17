@@ -3,7 +3,7 @@
  * @file    ConfigurationSimulator.hpp
  * @brief   Simulated sensor settings for the Shuttle LVGL PC simulator.
  *
- * The app reads no sensors, so every simulated sensor is off.
+ * The app reads only the heart rate sensor; the others are off.
  ******************************************************************************
  */
 
@@ -20,9 +20,9 @@
 #define GPS_SIM_TIME_SEACH_SATELLITE 4  // seconds until the first fix
 
 // Heart rate sensor
-#define HEAT_RATE_SIM_ENABLE        0   // 0 - Disable
-#define HEAT_RATE_SIM_MIN_HR        120 // Max - 255
-#define HEAT_RATE_SIM_MAX_HR        180 // Max - 255
+#define HEAT_RATE_SIM_ENABLE        1   // 0 - Disable
+#define HEAT_RATE_SIM_MIN_HR        150 // Max - 255
+#define HEAT_RATE_SIM_MAX_HR        195 // Max - 255
 #define HEAT_RATE_SIM_TYPE_TRAINING 2   // 0 - Cycling, 1 - Hiking, 2 - Running
 
 // Pressure sensor

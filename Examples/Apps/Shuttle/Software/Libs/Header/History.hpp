@@ -15,7 +15,7 @@ struct Result {
     uint8_t day;
     uint8_t level;
     uint8_t shuttle;
-    uint8_t hr;      // reserved for a later version, always 0
+    uint8_t hr;      // peak bpm of the test, 0 = no reading
 };
 
 // The last kHistoryMax results, newest first.

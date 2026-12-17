@@ -189,6 +189,7 @@ private:
                 std::snprintf(v.score, sizeof v.score, "%u-%u", s.scoreLevel, s.scoreShuttle);
                 std::snprintf(v.metres, sizeof v.metres, "%u", s.distance);
                 std::snprintf(v.vo2, sizeof v.vo2, "%u.%u", s.vo2Tenths / 10, s.vo2Tenths % 10);
+                hrText(v.hr, s.peakHr);
                 break;
             default:
                 if (mHistoryOpen) {
@@ -214,6 +215,11 @@ private:
                      s.state == Test::COUNTIN || run ? Btn::RED : Btn::WHITE);
     }
 
+    static void hrText(char (&out)[8], uint8_t bpm)
+    {
+        std::snprintf(out, sizeof out, bpm ? "%u" : "--", bpm);
+    }
+
     void historyView(DialView &v) const
     {
         static const char *const kMonth[12] = {"JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"};
@@ -225,6 +231,7 @@ private:
             std::snprintf(v.hist[i][0], sizeof v.hist[i][0], "%02u %s", r.day, kMonth[r.month - 1]);
             std::snprintf(v.hist[i][1], sizeof v.hist[i][1], "%u-%u", r.level, r.shuttle);
             std::snprintf(v.hist[i][2], sizeof v.hist[i][2], "%d.%d", static_cast<int>(vo2 / 10), static_cast<int>(vo2 % 10));
+            hrText(v.hist[i][3], r.hr);
         }
     }
 
@@ -284,6 +291,7 @@ private:
         s.shuttlesInLevel = Shuttle::kShuttlesPerLevel[mShow[1] - 1];
         s.distance = Shuttle::distanceMetres(mShow[1], mShow[2]);
         s.vo2Tenths = Shuttle::vo2maxTenths(mShow[1]);
+        s.peakHr = 196;
         // A shuttle of 10^7 ms stands still at the given percent.
         s.startInMs = -static_cast<int32_t>(mShow[4]) * 100000;
         s.endInMs = static_cast<int32_t>(100 - mShow[4]) * 100000;

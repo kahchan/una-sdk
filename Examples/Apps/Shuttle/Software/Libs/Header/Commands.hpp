@@ -37,11 +37,12 @@ struct Snapshot : public SDK::MessageBase {
     uint8_t  scoreShuttle;
     uint16_t distance;       // metres
     int16_t  vo2Tenths;
+    uint8_t  peakHr;         // 0 = no reading
     int32_t  startInMs;      // current shuttle start, from send time (negative once begun)
     int32_t  endInMs;        // current shuttle end, from send time
 
     Snapshot() : SDK::MessageBase(SNAPSHOT), state(0), count(0), level(0), shuttle(0), shuttlesInLevel(0),
-                 warning(0), scoreLevel(0), scoreShuttle(0), distance(0), vo2Tenths(0), startInMs(0), endInMs(0) {}
+                 warning(0), scoreLevel(0), scoreShuttle(0), distance(0), vo2Tenths(0), peakHr(0), startInMs(0), endInMs(0) {}
 };
 
 /// Sent when the GUI asks for it (History opens), newest first.

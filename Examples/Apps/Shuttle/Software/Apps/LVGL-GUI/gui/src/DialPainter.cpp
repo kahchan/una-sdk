@@ -56,14 +56,14 @@ void paintSprite(lv_layer_t* layer, const lv_area_t& clip, const Sprite& sp, int
 }
 
 // A string of glyphs centred on (cx, cy), as the browser lays it out.
-void paintText(lv_layer_t* layer, const lv_area_t& clip, const GlyphStyle& st, const char* str, int32_t cx, int32_t cy)
+void paintText(lv_layer_t* layer, const lv_area_t& clip, const GlyphStyle& st, const char* str, int32_t cx, int32_t cy, bool left = false)
 {
     auto index = [&st](char c) { const char* f = std::strchr(st.chars, c); return f ? f - st.chars : -1; };
     float total = 0;
     for (const char* p = str; *p; ++p) {
         if (index(*p) >= 0) total += st.g[index(*p)].adv;
     }
-    float pen = cx + 0.5f - total / 2;
+    float pen = left ? cx : cx + 0.5f - total / 2;
     for (const char* p = str; *p; ++p) {
         if (index(*p) < 0) continue;
         const Glyph& g = st.g[index(*p)];
@@ -87,14 +87,16 @@ void drawCb(lv_event_t* e)
     } else if (v.screen == DIAL_RESULT) {
         // Centres of the canvas result screen.
         paintText(layer, clip, kAssets.big, v.score, 120, 88);
-        paintText(layer, clip, kAssets.metres, v.metres, 88, 150);
-        paintText(layer, clip, kAssets.vo2, v.vo2, 152, 150);
+        paintText(layer, clip, kAssets.metres, v.metres, 60, 150);
+        paintText(layer, clip, kAssets.vo2, v.vo2, 120, 150);
+        paintText(layer, clip, kAssets.metres, v.hr, 180, 150);
     } else if (v.screen == DIAL_HISTORY) {
         for (int i = 0; i < v.rows; ++i) {
-            const int32_t y = 48 + i * 14;
-            paintText(layer, clip, kAssets.histDate, v.hist[i][0], 72, y);
-            paintText(layer, clip, kAssets.histLs, v.hist[i][1], 122, y);
-            paintText(layer, clip, kAssets.histVo2, v.hist[i][2], 166, y);
+            const int32_t y = 55 + i * 14;
+            paintText(layer, clip, kAssets.histDate, v.hist[i][0], 42, y, true);
+            paintText(layer, clip, kAssets.histLs, v.hist[i][1], 94, y, true);
+            paintText(layer, clip, kAssets.histVo2, v.hist[i][2], 139, y, true);
+            paintText(layer, clip, kAssets.histLs, v.hist[i][3], 177, y, true);
         }
     }
 }

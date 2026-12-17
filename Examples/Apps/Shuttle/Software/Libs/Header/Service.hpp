@@ -3,6 +3,7 @@
 
 #include "SDK/Kernel/Kernel.hpp"
 #include "SDK/Messages/CommandMessages.hpp"
+#include "SDK/SensorLayer/SensorConnection.hpp"
 
 #include "History.hpp"
 #include "Test.hpp"
@@ -29,6 +30,8 @@ private:
     SDK::Kernel   &mKernel;
     Shuttle::Test  mTest;
     Shuttle::History mHistory;
+    SDK::Sensor::Connection mHr{SDK::Sensor::Type::HEART_RATE};
+    uint8_t        mPeakHr = 0;      // highest valid bpm this test; 0 = no reading
     bool           mSaved = false;   // this DONE is already in the history
     bool           mGui = false;
     bool           mBacklightHeld = false;

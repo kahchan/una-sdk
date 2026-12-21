@@ -91,6 +91,9 @@ void drawCb(lv_event_t* e)
         paintText(layer, clip, kAssets.vo2, v.vo2, 120, 150);
         paintText(layer, clip, kAssets.metres, v.hr, 180, 150);
     } else if (v.screen == DIAL_HISTORY) {
+        if (v.rows == 0) {
+            paintText(layer, clip, kAssets.histDate, "NO TESTS YET", 120, 118);
+        }
         for (int i = 0; i < v.rows; ++i) {
             const int32_t y = 55 + i * 14;
             paintText(layer, clip, kAssets.histDate, v.hist[i][0], 42, y, true);

@@ -32,6 +32,7 @@ public:
     virtual void onTime(uint8_t hour, uint8_t minute, uint8_t sec) override;
     virtual void onLapChanged(uint8_t lapEnd) override;
     virtual void onIntervalsPhaseAlert() override;
+    virtual void onRunAlert() override;
     virtual void onIntervalsWorkoutCompleted() override;
     virtual void onGpsFix(bool acquired) override;
     virtual void onAccessoryStatus(uint8_t state, const char* name) override;
@@ -45,11 +46,11 @@ private:
     TrackPresenter();
 
     void updateMode(const Track::Data& data);
-    void showStepCard();
+    void showPopup();
 
     TrackView& view;
     int        mMode    = -1;     ///< TrackView::Mode, -1 until set
-    bool       mLeaving = false;  ///< The step card is to replace this screen
+    bool       mLeaving = false;  ///< A pop-up or step card is to replace this screen
 };
 
 #endif // TRACKPRESENTER_HPP

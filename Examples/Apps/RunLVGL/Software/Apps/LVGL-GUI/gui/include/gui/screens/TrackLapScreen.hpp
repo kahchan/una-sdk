@@ -3,7 +3,9 @@
  * @file    TrackLapScreen.hpp
  * @brief   Lap popup: number, distance, time and average pace of the lap just
  *          ended, shown for five seconds, then back to the track faces, or to
- *          the pause menu for a lap taken there.
+ *          the pause menu for a lap taken there. Lap and Pause work on it as
+ *          on the track faces, except for a lap taken in the pause menu, and
+ *          for Lap in the first two seconds of a lap (a double press).
  ******************************************************************************
  */
 
@@ -23,17 +25,27 @@ public:
 
     void onShow() override;
     void onHide() override;
+    /// Lap or Pause closes it and acts (ScreenManager::popupKey()).
+    void onKey(uint8_t code) override;
+    /// The lap the screen opened for (lap button) has come back, or another
+    /// ended: show it, for the full time again.
+    void onLapChanged(uint8_t lapEnd) override;
 
 protected:
     void build() override;
 
 private:
     static void dismissCb(lv_timer_t* t);
+    void showLap();
 
     lv_timer_t* mDismiss = nullptr;
+    /// lv_tick_get() when the lap shown began: Lap is ignored for kLapGuardMs.
+    uint32_t    mLapShownAt = 0;
     lv_obj_t* mDistance = nullptr;
     lv_obj_t* mTime     = nullptr;
     lv_obj_t* mPace     = nullptr;
+    lv_obj_t* mChip     = nullptr;   ///< Against the lap before: green faster, coral slower, white even
+    lv_obj_t* mChipText = nullptr;
     std::unique_ptr<Widgets::Title> mTitle;
 };
 

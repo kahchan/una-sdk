@@ -44,7 +44,16 @@ struct Distance {
 
         float frac = units - whole;
         uint16_t idx = static_cast<uint16_t>(frac / Menu::kFracStep + 0.5f);
-        if (idx >= Menu::kCountFrac) idx = Menu::kCountFrac - 1;
+        // A fraction that rounds up to the next whole carries into it
+        // (4.99999 mi is 5.00), or stays on the top step at the maximum.
+        if (idx >= Menu::kCountFrac) {
+            if (whole < maxWhole()) {
+                ++whole;
+                idx = 0;
+            } else {
+                idx = Menu::kCountFrac - 1;
+            }
+        }
         fracIdx = idx;
         stage = WHOLE;
     }
@@ -111,6 +120,12 @@ struct Time {
         uint16_t s = static_cast<uint16_t>(totalSeconds % 60u);
         if (m > Menu::kMaxMin) m = Menu::kMaxMin;
         s = ((s + Menu::kStepSec / 2u) / Menu::kStepSec) * Menu::kStepSec;
+        // Seconds that round up to the next minute carry into it, or stay
+        // on the top step at the maximum.
+        if (s >= 60u && m < Menu::kMaxMin) {
+            ++m;
+            s = 0;
+        }
         if (s > Menu::kMaxSec) s = Menu::kMaxSec;
         minutes = m;
         seconds = s;
@@ -154,6 +169,79 @@ struct Time {
         }
 
         p.renderSubtitleDual(T_TEXT_MINS, T_TEXT_SECS, leftActive);
+        p.renderValue(leftActive, left, right, ":", up1, up2);
+    }
+};
+
+// -----------------------------------------------------------------------------
+// BoundedTime: minutes:seconds between bounds set at run time, seconds in 5 s
+// steps. For the Run Alerts pickers (Run/Walk times, pace limits), whose
+// bounds come from RunAlerts::pickerBounds() and sit on the 5 s step. A
+// minutes step that would cross a bound stops on it.
+// -----------------------------------------------------------------------------
+struct BoundedTime {
+    enum Stage { MIN = 0, SEC };
+    static constexpr uint32_t kStepSec = 5;
+
+    Stage    stage    = MIN;
+    uint32_t total    = 0;
+    uint32_t minTotal = 0;
+    uint32_t maxTotal = 0;
+
+    void seed(uint32_t totalSeconds, uint32_t lo, uint32_t hi)
+    {
+        minTotal = lo;
+        maxTotal = hi;
+        total    = totalSeconds < lo ? lo : (totalSeconds > hi ? hi : totalSeconds);
+        stage    = MIN;
+    }
+    uint32_t minutes() const { return total / 60u; }
+    uint32_t seconds() const { return total % 60u; }
+
+    void dec()
+    {
+        if (stage == MIN) {
+            if (total > minTotal) total = total >= minTotal + 60u ? total - 60u : minTotal;
+        } else if (seconds() >= kStepSec && total >= minTotal + kStepSec) {
+            total -= kStepSec;
+        }
+    }
+    void inc()
+    {
+        if (stage == MIN) {
+            if (total < maxTotal) total = total + 60u <= maxTotal ? total + 60u : maxTotal;
+        } else if (seconds() + kStepSec < 60u && total + kStepSec <= maxTotal) {
+            total += kStepSec;
+        }
+    }
+    bool atSec() const { return stage == SEC; }
+    void toSec() { stage = SEC; }
+    void toMin() { stage = MIN; }
+    uint32_t totalSeconds() const { return total; }
+
+    /// @p subLeft / @p subRight: the subtitles (Mins. / Secs., or a pace's
+    /// Min/km / Sec). @p insetLeft for a wide left subtitle.
+    void render(TwoTonePicker& p, TypedTextId subLeft = T_TEXT_MINS, TypedTextId subRight = T_TEXT_SECS,
+                bool insetLeft = false) const
+    {
+        const bool leftActive = (stage == MIN);
+        char left[12], right[12], up1[12] = "", up2[12] = "";
+        std::snprintf(left, sizeof left, "%02u", static_cast<unsigned>(minutes()));
+        std::snprintf(right, sizeof right, "%02u", static_cast<unsigned>(seconds()));
+        // The values above: the next ones a press would reach.
+        if (leftActive) {
+            const uint32_t maxMin = maxTotal / 60u;
+            if (minutes() + 1u <= maxMin) std::snprintf(up1, sizeof up1, "%02u", static_cast<unsigned>(minutes() + 1u));
+            if (minutes() + 2u <= maxMin) std::snprintf(up2, sizeof up2, "%02u", static_cast<unsigned>(minutes() + 2u));
+        } else {
+            for (uint32_t k = 1; k <= 2; ++k) {
+                const uint32_t s = seconds() + k * kStepSec;
+                if (s < 60u && total + k * kStepSec <= maxTotal) {
+                    std::snprintf(k == 1 ? up1 : up2, sizeof up1, "%02u", static_cast<unsigned>(s));
+                }
+            }
+        }
+        p.renderSubtitleDual(subLeft, subRight, leftActive, insetLeft);
         p.renderValue(leftActive, left, right, ":", up1, up2);
     }
 };

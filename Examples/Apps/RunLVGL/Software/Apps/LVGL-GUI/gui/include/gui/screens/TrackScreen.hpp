@@ -1,9 +1,9 @@
 /**
  ******************************************************************************
  * @file    TrackScreen.hpp
- * @brief   The live activity screen: the totals, lap and status faces, after
- *          the three workout faces in a structured workout or the intervals
- *          face in Intervals. L1/L2 page faces, R1 opens the action menu, R2
+ * @brief   The live activity screen: the totals, lap, pace and status faces,
+ *          after the three workout faces in a structured workout or the
+ *          intervals face in Intervals. L1/L2 page faces, R1 opens the action menu, R2
  *          marks a lap (or moves to the next step or interval phase).
  *
  * Port of the Run app's TrackView/TrackPresenter and its TrackFace* containers.
@@ -35,6 +35,7 @@ public:
     void onTime(uint8_t hour, uint8_t minute, uint8_t sec) override;
     void onLapChanged(uint8_t lapEnd) override;
     void onIntervalsPhaseAlert() override;
+    void onRunAlert() override;
     void onIntervalsWorkoutCompleted() override;
     void onGpsFix(bool acquired) override;
     void onAccessoryStatus(uint8_t state, const char* name) override;
@@ -54,6 +55,7 @@ private:
     void buildFaceIntervals();
     void buildFaceTotal();
     void buildFaceLap();
+    void buildFacePace();
     void buildFaceStatus();
     void updateMode(const Track::Data& data);
     /// The faces of the current mode, in L2 order.
@@ -61,7 +63,7 @@ private:
     uint16_t faceIndex(uint16_t id) const;  ///< Its place in faces(), or count
     /// Show face @p id, or the mode's first face if the run has no such face.
     void showFace(uint16_t id);
-    void showStepCard();
+    void showPopup();
     void setWorkoutFace(const Model::WorkoutFace& face);
     void setWorkoutStep(const Model::WorkoutStepInfo& step);
     void setTime(uint8_t h, uint8_t m);
@@ -72,6 +74,7 @@ private:
     lv_obj_t* mFaceIntervals = nullptr;
     lv_obj_t* mFaceTotal     = nullptr;
     lv_obj_t* mFaceLap       = nullptr;
+    lv_obj_t* mFacePace      = nullptr;
     lv_obj_t* mFaceStatus    = nullptr;
 
     // Intervals face
@@ -97,6 +100,13 @@ private:
     lv_obj_t* mLapTimerValue = nullptr;
     std::unique_ptr<Widgets::HeartRateZone> mHrZone;
 
+    // Pace face: total distance; this lap's and the whole run's average pace; timer
+    lv_obj_t* mPfDistanceValue = nullptr;
+    lv_obj_t* mPfDistanceUnits = nullptr;
+    lv_obj_t* mPfAvgLapValue   = nullptr;
+    lv_obj_t* mPfAvgPaceValue  = nullptr;
+    lv_obj_t* mPfTimerValue    = nullptr;
+
     // Status face
     lv_obj_t* mDayTime  = nullptr;
     lv_obj_t* mMeridiem = nullptr;
@@ -114,7 +124,7 @@ private:
 
     Mode     mMode          = Mode::Free;
     bool     mModeSet       = false;  ///< mMode set by the first updateMode()
-    bool     mLeaving       = false;  ///< The step card is to replace this screen
+    bool     mLeaving       = false;  ///< A pop-up or step card is to replace this screen
     bool     mHeartRateStep = false;  ///< The current step's target is a heart rate
     float    mLivePace      = 0.0f;   ///< s/km or s/mi
     float    mLapPace       = 0.0f;

@@ -30,6 +30,7 @@
 #include "ActivitySummarySerializer.hpp"
 #include "ActivityWriter.hpp"
 #include "Commands.hpp"
+#include "RunAlerts.hpp"
 #include "WristTiltDetector.hpp"
 
 class Service : public WristTiltDetector::IListener
@@ -47,6 +48,9 @@ private:
     static constexpr uint32_t skBacklightTimeout     = 5000;
     static constexpr uint32_t skSamplePeriod         = 1000;
     static constexpr uint32_t skSampleLatency        = 1000;
+    /// A heart rate older than this no longer counts for the workout's
+    /// heart-rate gauge, the range alerts or the FIT records.
+    static constexpr uint32_t skHrFreshMs            = 10000;
 
     static constexpr float    skMapDistanceThreshold = 10.0f; // meters
     static constexpr uint32_t skMapMaxPoints         = 70;
@@ -90,6 +94,9 @@ private:
     bool                      mTimeFormat12h = false;
     SettingsSerializer        mSettingsSerializer;
     ActivitySummary           mSummary;
+    /// The copy of mSummary the GUI was last sent. It changes only when the
+    /// next one is sent, so the GUI can copy it while mSummary moves on.
+    ActivitySummary           mSummarySent;
     ActivitySummarySerializer mActivitySummarySerializer;
     ActivityWriter            mActivityWriter;
     SDK::TrackMapBuilder      mTrackMapBuilder;
@@ -147,6 +154,8 @@ private:
     uint8_t                                             mHrSource = 0;      ///< Latest HR source (HeartRateEx::Source) for the icon + FIT hr_source.
     uint8_t                                             mHrOpticalBpm = 0;  ///< Latest raw optical (PPG) bpm, for the FIT hr_optical series.
     uint8_t                                             mHrExternalBpm = 0; ///< Latest raw external (strap) bpm, for the FIT hr_external series.
+    bool                                                mHrSampled = false; ///< A heart-rate sample has arrived
+    uint32_t                                            mHrSampleMs = 0;    ///< When the latest one arrived (getTimeMs())
     SDK::Filter::SimpleLPF                              mAltitudeFilter;
     SDK::Metric::DeltaCounter                           mAltitudeCounter;
 
@@ -200,6 +209,7 @@ private:
 
     bool mIntervalsMode      = false;
     bool mIntervalsCompleted = false; ///< Set after workout completed; blocks further phase processing
+    bool mRunWalkMode        = false; ///< The intervals are Run/Walk's (a plain Start with Run/Walk on)
 
     /// The intervals settings as a workout program, which mEngine runs step
     /// by step. The program is about 15 KB: the Service is statically
@@ -248,6 +258,11 @@ private:
     /// HR zone thresholds from the system settings; the last is maximum HR.
     uint8_t mHrThresholds[CustomMessage::kHrThresholdsCount] = {};
 
+    // -- Pace and heart-rate range alerts -------------------------------------
+
+    RunAlerts::Monitor   mRunAlerts;  ///< About 1.2 KB: the Service is statically allocated.
+    RunAlerts::BuzzClock mBuzzClock;  ///< When the buzzer last started, so alerts never overlap.
+
     // -- Lifecycle ------------------------------------------------------------
 
     void connectGps();
@@ -275,6 +290,8 @@ private:
     // -- Track control --------------------------------------------------------
 
     void sendInitialInfoToGui();
+    /// Send the GUI a copy of mSummary (see mSummarySent).
+    void sendSummary();
     void startTrack(std::time_t utc);
     void processTrack();
 
@@ -339,7 +356,8 @@ private:
     void sendWorkoutData();
     void sendWorkoutSteps();
     void sendWorkoutStep(const SDK::Workout::Step* step, bool next);
-    void playZoneAlert(SDK::Workout::ZoneAlerts::Alert alert);
+    /// A target zone alert. @p twice false plays the pattern once (range alerts).
+    void playZoneAlert(SDK::Workout::ZoneAlerts::Alert alert, bool twice = true);
     void playAlertTwice(const SDK::Message::RequestBuzzerPlay::Note notes[], uint8_t count);
     void sendAlertRepeat();
     /// The zone of the current step's target, Unknown with none.
@@ -347,12 +365,23 @@ private:
     /// A heart-rate target as a bpm band, from the watch's HR thresholds.
     bool hrBand(const SDK::Workout::Step& step, float& low, float& high) const;
     bool hasTrustedHr() const;
+    /// A heart-rate sample arrived under skHrFreshMs ago.
+    bool hasFreshHrSample() const;
+    /// hasTrustedHr(), and the reading is under skHrFreshMs old: a sensor that
+    /// has gone quiet leaves its last value behind, which no alert may act on.
+    bool hasFreshTrustedHr() const;
     /// The watch's local date, or 0 if its clock is not set.
     SDK::Workout::Ymd localDate();
 
     /// The run's active time and distance, as the workout engine counts them.
     uint32_t activeTimeMs() const;
     uint32_t activeDistanceCm() const;
+
+    // -- Pace and heart-rate range alerts -------------------------------------
+
+    /// One active second of the range alerts; plays one if due.
+    void processRunAlerts();
+    void playRunAlert(const RunAlerts::Alert& alert);
 
     // -- Notifications --------------------------------------------------------
 
@@ -361,6 +390,8 @@ private:
     void requestAccessoryRelease();
     void notifyFirstFix();
     void notifyLapEnd();
+    /// Tells the GUI about the lap saveLap() has just saved.
+    void sendLapEnded();
     void notifyNewActivity();
     void backlightOn(uint32_t timeoutMs = skBacklightTimeout);
     void playBuzzerPattern(uint16_t beepMs, uint8_t count = 1, uint16_t silenceMs = 100, uint8_t volume = 100);

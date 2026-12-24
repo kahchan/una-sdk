@@ -89,7 +89,21 @@ public:
     void saveSettings(const Settings& sett);
 
     // Track
-    void trackStart();
+    /// False if the start could not be sent: nothing started, and Start can
+    /// be chosen again. The service may still fail to start the track; the
+    /// GUI then shows the "not started" result (see showStartFailed()).
+    bool trackStart();
+    /// Show that the track did not start: the TrackSaved screen, in its
+    /// "not started" form, which leads back to the main screen.
+    void showStartFailed();
+    /// True once, after showStartFailed(): the TrackSaved screen shows the
+    /// failed start rather than saving the track.
+    bool takeStartFailed();
+    /// Show that the settings could not be saved: the TrackSaved screen,
+    /// in its "not saved" form, which leads to the main screen.
+    void showSettingsNotSaved();
+    /// True once, after showSettingsNotSaved().
+    bool takeSettingsNotSaved();
     bool isTrackActive() const;
     void trackPause();
     void trackResume();
@@ -156,7 +170,10 @@ private:
     bool                   mLapFromPauseMenu       = false;
     bool                   mPausedLapTaken         = false;
     Track::State           mTrackState            {};
-    const ActivitySummary* mActivitySummary = nullptr;
+    ActivitySummary        mActivitySummary       {};  ///< Copied from the last SUMMARY
+    bool                   mStartFailed           = false;
+    bool                   mSettingsNotSaved      = false;
+    bool                   mStartPending          = false;  ///< A start was sent; its state hasn't come
     Track::Data            mTrackData             {};
 };
 

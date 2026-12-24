@@ -13,10 +13,11 @@
 #include "SDK/Port/GuiCommandProcessor.hpp"
 #include "SDK/GUI/Button.hpp"
 #include <SDK/Messages/MessageGuard.hpp>
+#include "SDK/Simulator/Automation/Options.hpp"
 
 #include <cstdlib>
 
-// UNA_SIM_FS (ending in '/') overrides the root, so two simulators can share a ../SharedData.
+// UNA_SIM_FS (ending in '/') overrides the root, so two simulators can share a ../SharedData; --fs-root DIR replaces both.
 static const char* fsPath()
 {
     const char* env = std::getenv("UNA_SIM_FS");
@@ -30,7 +31,7 @@ Kernel::Kernel(const char* name)
     : mName(name)
     , mLogger()
     , mAppMemory()
-    , mFilesystem(fsPath())
+    , mFilesystem(SDK::Simulator::Automation::Options::get().fsRoot(fsPath()))
     , mISystem(nullptr)
     , mILogger(&mLogger)
     , mIAppMemory(&mAppMemory)

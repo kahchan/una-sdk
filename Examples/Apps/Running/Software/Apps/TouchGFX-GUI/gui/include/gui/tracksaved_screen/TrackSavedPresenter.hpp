@@ -27,6 +27,9 @@ public:
 
     virtual ~TrackSavedPresenter() {}
 
+    void onTrackSaveResult(CustomMessage::TrackSaveResult::Result result) override;
+    void exitApp() { model->exitApp(); }
+
 private:
     TrackSavedPresenter();
 

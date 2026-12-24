@@ -27,6 +27,8 @@
 #include "Settings.hpp"
 #include "ActivitySummary.hpp"
 #include "Track.hpp"
+#include "LapCompare.hpp"
+#include "RunAlerts.hpp"
 #include "AppMenu.hpp"
 
 // ---------------------------------------------------------------------------
@@ -112,11 +114,35 @@ public:
     // menu leaves Lap out until the activity resumes.
     bool isPausedLapTaken() const;
 
+    // Settings > Run Alerts: the setting the shared picker, list and Saved
+    // screens are editing.
+    void setRunAlertField(RunAlerts::Field field) { mRunAlertField = field; }
+    RunAlerts::Field runAlertField() const { return mRunAlertField; }
+    /// Store @p value in the field being edited (RunAlerts::setField()) and save.
+    void saveRunAlert(uint32_t value);
+
     // Track
     void setPendingIntervalsMode(bool mode);
     bool isPendingIntervalsMode() const;
     const Track::IntervalsData& getPendingAlertIntervals() const;
-    void trackStart(bool intervalsMode);
+    /// Starts the run Start chose. With @p intervalsMode false a plain Start
+    /// runs an armed workout, else Run/Walk when it is on, else a free run.
+    /// False if the start could not be sent: nothing started, and Start can
+    /// be chosen again. The service may still fail to start the track; it
+    /// then says so (ModelListener::onTrackStartFailed()).
+    bool trackStart(bool intervalsMode);
+    /// The start countdown is shown (true) or has closed (false). No
+    /// settings notice replaces it.
+    void setCountingDown(bool shown) { mCountingDown = shown; }
+    /// What Start runs now (RunAlerts::startMode(), as the service decides).
+    /// @p intervalsRequested: Start came from the Intervals menu.
+    RunAlerts::StartMode startMode(bool intervalsRequested) const;
+    /// The last pace or heart-rate alert, for its pop-up.
+    struct RunAlertInfo {
+        Track::RunAlertKind kind  = Track::RunAlertKind::PACE_FAST;
+        float               value = 0.0f;  ///< s/m for a pace, bpm for heart rate
+    };
+    const RunAlertInfo& getRunAlert() const { return mRunAlert; }
     void intervalsNextPhase();
     bool isTrackActive() const;
     void trackPause();
@@ -193,6 +219,25 @@ public:
     /// A step card is waiting to be shown; unlike takeStepCard() it stays.
     bool hasStepCard() const { return mStepCard; }
 
+    /// The pop-ups that show over the track faces, besides the step card. One
+    /// that comes while another shows waits, and they show in the order they
+    /// came; each takes itself off the list as it shows (takePopup()).
+    enum class Popup : uint8_t { None, Lap, Phase, RunAlert, Completed };
+    /// The first to come of the pop-ups still waiting, or None.
+    Popup waitingPopup() const { return mWaitingCount > 0 ? mWaiting[0] : Popup::None; }
+    /// @p popup is showing: it waits no longer.
+    void takePopup(Popup popup);
+    /// The lap a lap pop-up shows, as it stood when the lap was taken: a
+    /// pop-up that waits would otherwise show the next lap.
+    struct LapInfo {
+        uint32_t    num      = 0;     ///< Track::Data::lapNum
+        float       distance = 0.0f;  ///< m
+        std::time_t time     = 0;     ///< s
+        float       pace     = 0.0f;  ///< s/m
+        LapCompare::Delta delta {};   ///< Against the lap before it, by pace
+    };
+    const LapInfo& getLap() const { return mLap; }
+
 private:
     // Fields required for GUI <-> Service communication
     ModelListener*           modelListener;
@@ -209,6 +254,9 @@ private:
     bool customMessageHandler(SDK::MessageBase* message) override;
 
     void decIdleTimer();
+    void waitPopup(Popup popup);
+    void keepLap();
+    void keepLap(uint32_t num, float distance, std::time_t time, float pace);
     static bool isClick(uint8_t key);
 
     // State
@@ -230,14 +278,17 @@ private:
     uint8_t mBatteryLevel   = 0;
     uint8_t mAccessoryState = 0;   // SDK::Accessory::State (0 = UNAVAILABLE)
 
+    RunAlerts::Field       mRunAlertField         = RunAlerts::Field::RunTime;
+
     // Track
     HoldConfirmMode        mHoldConfirmMode       = HoldConfirmMode::Discard;
     bool                   mLapFromPauseMenu      = false;
     bool                   mPausedLapTaken        = false;
     bool                   mPendingIntervalsMode  = false;
     Track::IntervalsData   mPendingAlertIntervals {};  ///< Snapshot from last INTERVALS_PHASE_ALERT
+    RunAlertInfo           mRunAlert              {};  ///< From the last RUN_ALERT
     Track::State           mTrackState            {};
-    const ActivitySummary* mActivitySummary = nullptr;
+    ActivitySummary        mActivitySummary       {};  ///< Copied from the last SUMMARY
     Track::Data            mTrackData             {};
 
     // Structured workouts
@@ -247,7 +298,15 @@ private:
     bool            mTodayPrompted  = false;
     uint16_t        mChosenWorkout  = 0;
     int16_t         mArmedWorkout   = kNoWorkout;
+    int16_t         mStartedWorkout = kNoWorkout;  ///< What the last start used up
+    bool            mStartPending   = false;       ///< A start was sent; its state hasn't come
+    bool            mCountingDown   = false;       ///< The start countdown is shown
     bool            mStepCard       = false;
+    static constexpr uint8_t kPopups = 4;  ///< Popup kinds besides None
+    Popup           mWaiting[kPopups] {};
+    uint8_t         mWaitingCount   = 0;
+    LapInfo         mLap            {};
+    LapCompare::Tracker mLapCompare;   ///< Each lap against the one before
     bool            mDetailsFromToday = false;
     WorkoutFace     mWorkoutFace    {};
     WorkoutStepInfo mWorkoutStep    {};

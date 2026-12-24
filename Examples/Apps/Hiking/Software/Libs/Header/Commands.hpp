@@ -33,6 +33,9 @@ namespace CustomMessage {
     constexpr SDK::MessageType::Type LAP_END            = 0x00000007;
     constexpr SDK::MessageType::Type SUMMARY            = 0x00000008;
     constexpr SDK::MessageType::Type ACCESSORY_STATUS   = 0x00000012;
+    constexpr SDK::MessageType::Type TRACK_START_FAILED = 0x00000009;
+    constexpr SDK::MessageType::Type TRACK_SAVE_RESULT  = 0x00000010;
+    constexpr SDK::MessageType::Type SETTINGS_SAVE_FAILED = 0x00000011;
 
     // GUI --> Service
     constexpr SDK::MessageType::Type SETTINGS_SAVE      = 0x0000000A;
@@ -127,6 +130,38 @@ namespace CustomMessage {
             : TrackStateUpd()
         {
             this->state = state;
+        }
+    };
+
+    /// The track did not start: its activity file could not be created. The
+    /// track stays INACTIVE.
+    struct TrackStartFailed : public SDK::MessageBase {
+        TrackStartFailed() : SDK::MessageBase(TRACK_START_FAILED) {}
+    };
+
+    /// The settings file could not be written. The settings still apply
+    /// until the app closes.
+    struct SettingsSaveFailed : public SDK::MessageBase {
+        SettingsSaveFailed() : SDK::MessageBase(SETTINGS_SAVE_FAILED) {}
+    };
+
+    /// What became of a track stopped to be saved.
+    struct TrackSaveResult : public SDK::MessageBase {
+        enum class Result : uint8_t {
+            Saved,    ///< The activity file is finished and saved.
+            Failed,   ///< It could not be finished; recovery finishes it at the next start.
+            Empty,    ///< Nothing was recorded, so there was nothing to save.
+        };
+        Result result;
+        TrackSaveResult()
+            : SDK::MessageBase(TRACK_SAVE_RESULT)
+            , result(Result::Saved)
+        {}
+
+        explicit TrackSaveResult(Result result)
+            : TrackSaveResult()
+        {
+            this->result = result;
         }
     };
 
@@ -239,6 +274,26 @@ namespace CustomMessage {
         ManualLap() : SDK::MessageBase(MANUAL_LAP) {}
     };
 
+    // The kernel's largest message pool block is 256 bytes: a larger
+    // message can't be allocated, so send_msg() would fail.
+    static_assert(sizeof(SettingsUpd) <= 256, "SettingsUpd must fit a message block");
+    static_assert(sizeof(Time) <= 256, "Time must fit a message block");
+    static_assert(sizeof(Battery) <= 256, "Battery must fit a message block");
+    static_assert(sizeof(GpsFix) <= 256, "GpsFix must fit a message block");
+    static_assert(sizeof(TrackStateUpd) <= 256, "TrackStateUpd must fit a message block");
+    static_assert(sizeof(TrackStartFailed) <= 256, "TrackStartFailed must fit a message block");
+    static_assert(sizeof(SettingsSaveFailed) <= 256, "SettingsSaveFailed must fit a message block");
+    static_assert(sizeof(TrackSaveResult) <= 256, "TrackSaveResult must fit a message block");
+    static_assert(sizeof(TrackDataUpd) <= 256, "TrackDataUpd must fit a message block");
+    static_assert(sizeof(LapEnded) <= 256, "LapEnded must fit a message block");
+    static_assert(sizeof(Summary) <= 256, "Summary must fit a message block");
+    static_assert(sizeof(AccessoryStatusUpd) <= 256, "AccessoryStatusUpd must fit a message block");
+    static_assert(sizeof(SettingsSave) <= 256, "SettingsSave must fit a message block");
+    static_assert(sizeof(TrackStart) <= 256, "TrackStart must fit a message block");
+    static_assert(sizeof(TrackStop) <= 256, "TrackStop must fit a message block");
+    static_assert(sizeof(TrackPause) <= 256, "TrackPause must fit a message block");
+    static_assert(sizeof(TrackResume) <= 256, "TrackResume must fit a message block");
+    static_assert(sizeof(ManualLap) <= 256, "ManualLap must fit a message block");
 
 } // namespace CustomMessage
 

@@ -98,7 +98,10 @@ public:
 
     ActivityWriter(const SDK::Kernel& kernel, const char* pathToDir);
 
-    void start(const AppInfo& info);
+    /// Create the activity's .fit and write its header and definitions.
+    /// False if the file could not be created or written; the file is then
+    /// deleted, and nothing should be recorded.
+    bool start(const AppInfo& info);
     /// @param autoTrigger true when auto-pause drove the transition rather than
     ///        the rider. Recorded as the timer event's timer_trigger subfield so
     ///        a decoded activity can tell the two apart.
@@ -113,6 +116,8 @@ public:
     /// summary is best-effort — a summary-only failure is logged but does NOT
     /// flip the result, so it can never suppress the activity's registration.
     bool stop(const TrackData& track);
+    /// Delete the current activity's .fit. If the delete fails, the recovery
+    /// marker records the file, and the next recoverInterrupted() deletes it.
     void discard();
 
     /// Finalize an activity that a previous boot left unfinished (power loss /
@@ -164,6 +169,9 @@ private:
     void defineRecordMessages();
     void writeFieldDescription(uint8_t devFieldNum, const char* name,
                                const char* units, SDK::Fit::BaseType baseType);
+    /// Flush, and move the recovery marker to the end of the data, if every
+    /// write so far succeeded. @p utc is the time of the last data written.
+    void checkpoint(std::time_t utc);
     void addMessageEvent(std::time_t t, SDK::Fit::EventType type,
                          SDK::Fit::TimerTrigger trigger);
 

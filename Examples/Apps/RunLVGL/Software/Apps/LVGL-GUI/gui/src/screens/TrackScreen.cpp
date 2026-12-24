@@ -32,11 +32,12 @@ constexpr uint32_t kIvNeutral = Color::WHITE;
 constexpr uint32_t kIvRun     = Color::CYAN;
 constexpr uint32_t kIvRest    = Color::WHITE;  // amber means too slow on a workout
 
-const char* phaseTitle(Track::IntervalsPhase phase)
+/// @p runWalk: Run/Walk, whose REST phase is a walk.
+const char* phaseTitle(Track::IntervalsPhase phase, bool runWalk)
 {
     switch (phase) {
         case Track::IntervalsPhase::RUN:       return "RUN";
-        case Track::IntervalsPhase::REST:      return "REST";
+        case Track::IntervalsPhase::REST:      return runWalk ? "WALK" : "REST";
         case Track::IntervalsPhase::COOL_DOWN: return "COOL DOWN";
         default:                               return "WARM UP";
     }
@@ -66,6 +67,7 @@ void TrackScreen::build()
 
     buildFaceStatus();
     buildFaceLap();
+    buildFacePace();
     buildFaceTotal();
     buildFaceIntervals();
 
@@ -120,6 +122,28 @@ void TrackScreen::buildFaceLap()
     Theme::label(f, F::Italic18, "Lap Time", 75, 204, 91);
 }
 
+void TrackScreen::buildFacePace()
+{
+    lv_obj_t* f = mFacePace = Theme::container(mRoot, 0, 0, 240, 240);
+    // Top: the totals face's distance row (same x, widths and fonts), raised
+    // into the top slot under the caption, at the totals face's top caption
+    // and value y. "99.99 km" stays at least 11 px inside the round display.
+    Theme::label(f, F::Italic18, "Distance", 0, 10, 240);
+    mPfDistanceValue = Theme::label(f, F::SemiBold35, Strings::kNoValue, 53, 30, 134);
+    mPfDistanceUnits = Theme::label(f, F::Regular18, Strings::kKm, 178, 48, 45, LV_TEXT_ALIGN_LEFT);
+    Theme::hline(f, 35, 79, 170);
+    // Middle: the lap face's two-column row.
+    Theme::label(f, F::Italic18, "Avg Lap", 20, 88, 88);
+    mPfAvgLapValue = Theme::label(f, F::SemiBold35, Strings::kNoValue, 9, 111, 118);
+    Theme::vline(f, 119, 79, 80);
+    Theme::label(f, F::Italic18, "Avg Pace", 132, 88, 88);
+    mPfAvgPaceValue = Theme::label(f, F::SemiBold35, Strings::kNoValue, 114, 111, 118);
+    Theme::hline(f, 35, 159, 170);
+    // Bottom: the totals face's timer.
+    mPfTimerValue = Theme::label(f, F::SemiBold35, "0:00:00", 35, 162, 170);
+    Theme::label(f, F::Italic18, "Timer", 0, 204, 240);
+}
+
 void TrackScreen::buildFaceStatus()
 {
     lv_obj_t* f = mFaceStatus = Theme::container(mRoot, 0, 0, 240, 240);
@@ -138,12 +162,15 @@ const uint16_t* TrackScreen::faces(uint16_t& count) const
 {
     static const uint16_t kWorkout[] = {
         FaceId::ID_WORKOUT_GAUGE, FaceId::ID_WORKOUT_STEP, FaceId::ID_WORKOUT_NEXT,
-        FaceId::ID_TRACK1, FaceId::ID_TRACK2, FaceId::ID_TRACK3,
+        FaceId::ID_TRACK1, FaceId::ID_TRACK2, FaceId::ID_TRACK_PACE, FaceId::ID_TRACK3,
     };
     static const uint16_t kIntervals[] = {
-        FaceId::ID_INTERVALS, FaceId::ID_TRACK1, FaceId::ID_TRACK2, FaceId::ID_TRACK3,
+        FaceId::ID_INTERVALS, FaceId::ID_TRACK1, FaceId::ID_TRACK2, FaceId::ID_TRACK_PACE,
+        FaceId::ID_TRACK3,
     };
-    static const uint16_t kFree[] = { FaceId::ID_TRACK1, FaceId::ID_TRACK2, FaceId::ID_TRACK3 };
+    static const uint16_t kFree[] = {
+        FaceId::ID_TRACK1, FaceId::ID_TRACK2, FaceId::ID_TRACK_PACE, FaceId::ID_TRACK3,
+    };
 
     switch (mMode) {
         case Mode::Workout:
@@ -223,11 +250,11 @@ void TrackScreen::onShow()
     onGpsFix(mModel.hasGpsFix());
     onAccessoryStatus(mModel.getAccessoryState(), "");
 
-    // A step that started while another screen showed gets its card before
-    // this screen (ScreenManager::goTo()). This catches one that started
+    // A step card or pop-up that came while another screen showed opens
+    // before this screen (ScreenManager::goTo()). This catches one that came
     // after that choice was made.
-    if (mModel.takeStepCard()) {
-        showStepCard();
+    if (mModel.hasStepCard() || mModel.waitingPopup() != Model::Popup::None) {
+        showPopup();
     }
 }
 
@@ -249,6 +276,7 @@ void TrackScreen::showFace(uint16_t id)
     setHidden(mFaceIntervals,         id != FaceId::ID_INTERVALS);
     setHidden(mFaceTotal,             id != FaceId::ID_TRACK1);
     setHidden(mFaceLap,               id != FaceId::ID_TRACK2);
+    setHidden(mFacePace,              id != FaceId::ID_TRACK_PACE);
     setHidden(mFaceStatus,            id != FaceId::ID_TRACK3);
     setHidden(mWorkoutGauge->root(),  id != FaceId::ID_WORKOUT_GAUGE);
     setHidden(mWorkoutStep->root(),   id != FaceId::ID_WORKOUT_STEP);
@@ -256,12 +284,13 @@ void TrackScreen::showFace(uint16_t id)
     mIndicator->setActive(index);
 }
 
-void TrackScreen::showStepCard()
+void TrackScreen::showPopup()
 {
-    // The card replaces this screen on the next frame. Until then the faces
-    // are left as they are, so the new step does not show on them first.
-    mLeaving = true;
-    ScreenManager::instance().goTo(ScreenId::TrackWorkoutStep);
+    // The step card or pop-up replaces this screen on the next frame. Until
+    // then the faces are left as they are, so a new step does not show on
+    // them before its card. If the switch could not be scheduled they carry
+    // on, and the pop-up still waits for the next try.
+    mLeaving = ScreenManager::instance().goToWaitingPopup();
 }
 
 void TrackScreen::onKey(uint8_t code)
@@ -285,6 +314,7 @@ void TrackScreen::onKey(uint8_t code)
             // next phase or step, on any face; laps are step-driven. When the
             // workout completes the service drops the mode, so R2 then records
             // a manual lap. A free run always records a manual lap.
+            // ScreenManager::popupKey() does the same from a pop-up.
             if (mMode != Mode::Free) {
                 mModel.intervalsNextPhase();
             } else {
@@ -301,6 +331,14 @@ void TrackScreen::onTrackData(const Track::Data& data)
 {
     if (mLeaving) {
         return;
+    }
+    // A step card or pop-up whose switch could not be scheduled is tried
+    // again with each update, not left until the next event.
+    if (mModel.hasStepCard() || mModel.waitingPopup() != Model::Popup::None) {
+        showPopup();
+        if (mLeaving) {
+            return;
+        }
     }
     // A workout that completes or is ended drops to a free run.
     updateMode(data);
@@ -326,6 +364,17 @@ void TrackScreen::onTrackData(const Track::Data& data)
     Fmt::heartRate(buf, sizeof(buf), data.hr);
     lv_label_set_text(mHrValue, buf);
     mHrZone->setHR(data.hr < App::Display::kMinHR ? 0.0f : data.hr, mHrThresholds, mHrThresholdCount);
+
+    // Pace face: this lap's average pace beside the whole run's
+    Fmt::distanceTotal(buf, sizeof(buf), Fmt::distUnits(data.distance, mIsImperial));
+    lv_label_set_text(mPfDistanceValue, buf);
+    lv_label_set_text(mPfDistanceUnits, Fmt::units(mIsImperial));
+    Fmt::pace(buf, sizeof(buf), Fmt::paceUnits(data.lapPace, mIsImperial));
+    lv_label_set_text(mPfAvgLapValue, buf);
+    Fmt::pace(buf, sizeof(buf), Fmt::paceUnits(data.avgPace, mIsImperial));
+    lv_label_set_text(mPfAvgPaceValue, buf);
+    Fmt::hms(buf, sizeof(buf), data.totalTime);
+    lv_label_set_text(mPfTimerValue, buf);
 
     // Workout faces: the live pace under a step with no target, the lap
     // averages on the step face.
@@ -358,7 +407,7 @@ void TrackScreen::setIntervalsPhase(const Track::IntervalsData& iv)
     const bool run  = iv.phase == Track::IntervalsPhase::RUN;
     const bool rest = iv.phase == Track::IntervalsPhase::REST;
 
-    mIntervalsTitle->setText(phaseTitle(iv.phase));
+    mIntervalsTitle->setText(phaseTitle(iv.phase, iv.runWalk));
     mIntervalsTimer->setColor(run ? kIvRun : rest ? kIvRest : kIvNeutral);
     mIntervalsTimer->setLineVisible(run || rest);
 
@@ -397,8 +446,8 @@ void TrackScreen::onWorkoutStep(bool next)
         return;
     }
     // onShow() shows the new step when the card hands back.
-    if (mModel.takeStepCard()) {
-        showStepCard();
+    if (mModel.hasStepCard()) {
+        showPopup();
         return;
     }
     setWorkoutStep(mModel.getWorkoutStep(false));
@@ -455,19 +504,27 @@ void TrackScreen::setTime(uint8_t h, uint8_t m)
     }
 }
 
+// The model has put each pop-up on its waiting list (Model::waitingPopup());
+// one that comes while another pop-up shows opens when that one is done.
+
 void TrackScreen::onLapChanged(uint8_t /*lapEnd*/)
 {
-    ScreenManager::instance().goTo(ScreenId::TrackLap);
+    showPopup();
 }
 
 void TrackScreen::onIntervalsPhaseAlert()
 {
-    ScreenManager::instance().goTo(ScreenId::TrackIntervalsAlert);
+    showPopup();
+}
+
+void TrackScreen::onRunAlert()
+{
+    showPopup();
 }
 
 void TrackScreen::onIntervalsWorkoutCompleted()
 {
-    ScreenManager::instance().goTo(ScreenId::TrackIntervalsCompleted);
+    showPopup();
 }
 
 void TrackScreen::onGpsFix(bool acquired)

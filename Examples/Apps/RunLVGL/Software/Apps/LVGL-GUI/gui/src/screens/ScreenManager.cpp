@@ -24,6 +24,13 @@
 #include "gui/screens/MenuAlertsScreen.hpp"
 #include "gui/screens/MenuAlertValueScreen.hpp"
 #include "gui/screens/AlertSavedScreen.hpp"
+#include "gui/screens/MenuRunAlertsScreen.hpp"
+#include "gui/screens/MenuRunWalkScreen.hpp"
+#include "gui/screens/MenuRunLimitsScreen.hpp"
+#include "gui/screens/MenuRunPaceLimitScreen.hpp"
+#include "gui/screens/RunAlertPickerScreen.hpp"
+#include "gui/screens/MenuRunHrListScreen.hpp"
+#include "gui/screens/RunAlertSavedScreen.hpp"
 #include "gui/screens/TrackStartConfirmScreen.hpp"
 #include "gui/screens/TrackIntervalsCountdownScreen.hpp"
 #include "gui/screens/TrackScreen.hpp"
@@ -32,6 +39,7 @@
 #include "gui/screens/TrackActionScreen.hpp"
 #include "gui/screens/TrackHoldConfirmScreen.hpp"
 #include "gui/screens/TrackLapScreen.hpp"
+#include "gui/screens/TrackRunAlertScreen.hpp"
 #include "gui/screens/TrackResultScreen.hpp"
 #include "gui/screens/TrackSummaryScreen.hpp"
 #include "gui/screens/TrackWorkoutStepScreen.hpp"
@@ -48,26 +56,94 @@ ScreenManager& ScreenManager::instance()
 void ScreenManager::start(Model& model, ScreenId first)
 {
     mModel = &model;
+    mPendingSet = false;
+    // Made while the pool is empty, and kept: resuming it for a switch needs
+    // no memory. lv_deinit() frees it when the GUI stops.
+    mSwitchTimer = lv_timer_create(&ScreenManager::switchTimerCb, 0, this);
+    if (mSwitchTimer) {
+        lv_timer_pause(mSwitchTimer);
+    } else {
+        LOG_ERROR("No switch timer: each switch is scheduled on its own\n");
+    }
     switchNow(first);
 }
 
-void ScreenManager::goTo(ScreenId id)
+bool ScreenManager::goTo(ScreenId id)
 {
-    if (id == ScreenId::Track && mModel && mModel->hasStepCard()) {
-        // The card goes back to the Track screen when it is done.
-        id = ScreenId::TrackWorkoutStep;
+    if (id == ScreenId::Track && mModel) {
+        // Each goes back to the Track screen when it is done, which opens the
+        // next one waiting.
+        id = trackOrPopup();
     }
     mPending = id;
-    if (!mPendingSet) {
+    if (!mPendingSet && mSwitchTimer) {
+        lv_timer_resume(mSwitchTimer);
+        lv_timer_ready(mSwitchTimer);
+        mPendingSet = true;
+    } else if (!mPendingSet) {
         if (lv_async_call(&ScreenManager::asyncCb, this) != LV_RESULT_OK) {
             // LVGL's pool had no room for the request. Leave the flag clear
             // so the next goTo() tries again rather than waiting for a call
             // that will never come.
             LOG_ERROR("Switch to screen %u could not be scheduled\n", static_cast<unsigned>(id));
-            return;
+            return false;
         }
         mPendingSet = true;
     }
+    return true;
+}
+
+bool ScreenManager::goToWaitingPopup()
+{
+    const ScreenId id = mModel ? trackOrPopup() : ScreenId::Track;
+    if (id == ScreenId::Track) {
+        return false;
+    }
+    return goTo(id);
+}
+
+bool ScreenManager::popupKey(uint8_t code)
+{
+    namespace Btn = SDK::GUI::Button;
+    if (!mModel || mModel->isLapFromPauseMenu()) {
+        return false;
+    }
+    if (code == Btn::R1) {
+        goTo(ScreenId::TrackAction);
+        return true;
+    }
+    if (code == Btn::R2) {
+        const Track::Data& data = mModel->getTrackData();
+        if (data.workoutMode || data.intervalsMode) {
+            mModel->intervalsNextPhase();
+            goTo(ScreenId::Track);
+        } else {
+            mModel->saveLap();
+            goTo(ScreenId::TrackLap);
+        }
+        return true;
+    }
+    return false;
+}
+
+ScreenId ScreenManager::trackOrPopup() const
+{
+    if (mModel->hasStepCard()) {
+        return ScreenId::TrackWorkoutStep;
+    }
+    switch (mModel->waitingPopup()) {
+        case Model::Popup::Lap:       return ScreenId::TrackLap;
+        case Model::Popup::Phase:     return ScreenId::TrackIntervalsAlert;
+        case Model::Popup::RunAlert:  return ScreenId::TrackRunAlert;
+        case Model::Popup::Completed: return ScreenId::TrackIntervalsCompleted;
+        default:                      return ScreenId::Track;
+    }
+}
+
+void ScreenManager::switchTimerCb(lv_timer_t* timer)
+{
+    lv_timer_pause(timer);
+    asyncCb(lv_timer_get_user_data(timer));
 }
 
 void ScreenManager::asyncCb(void* user)
@@ -150,6 +226,14 @@ Screen* ScreenManager::create(ScreenId id)
         case ScreenId::MenuAlertTime:             return new MenuAlertValueScreen(m, Alert::Time);
         case ScreenId::MenuAlertDistanceSaved:    return new AlertSavedScreen(m, Alert::Distance);
         case ScreenId::MenuAlertTimeSaved:        return new AlertSavedScreen(m, Alert::Time);
+        case ScreenId::MenuRunAlerts:             return new MenuRunAlertsScreen(m);
+        case ScreenId::MenuRunWalk:               return new MenuRunWalkScreen(m);
+        case ScreenId::MenuRunPace:               return new MenuRunLimitsScreen(m, MenuRunLimitsScreen::Kind::Pace);
+        case ScreenId::MenuRunHr:                 return new MenuRunLimitsScreen(m, MenuRunLimitsScreen::Kind::HeartRate);
+        case ScreenId::MenuRunPaceLimit:          return new MenuRunPaceLimitScreen(m);
+        case ScreenId::MenuRunAlertPicker:        return new RunAlertPickerScreen(m);
+        case ScreenId::MenuRunHrList:             return new MenuRunHrListScreen(m);
+        case ScreenId::MenuRunAlertSaved:         return new RunAlertSavedScreen(m);
 
         case ScreenId::TrackStartConfirm:         return new TrackStartConfirmScreen(m);
         case ScreenId::TrackIntervalsCountdown:   return new TrackIntervalsCountdownScreen(m);
@@ -160,8 +244,11 @@ Screen* ScreenManager::create(ScreenId id)
         case ScreenId::TrackAction:               return new TrackActionScreen(m);
         case ScreenId::TrackHoldConfirm:          return new TrackHoldConfirmScreen(m);
         case ScreenId::TrackLap:                  return new TrackLapScreen(m);
+        case ScreenId::TrackRunAlert:             return new TrackRunAlertScreen(m);
         case ScreenId::TrackSaved:                return new TrackResultScreen(m, TrackResultScreen::Result::Saved);
         case ScreenId::TrackDiscarded:            return new TrackResultScreen(m, TrackResultScreen::Result::Discarded);
+        case ScreenId::TrackStartFailed:          return new TrackResultScreen(m, TrackResultScreen::Result::StartFailed);
+        case ScreenId::SettingsNotSaved:          return new TrackResultScreen(m, TrackResultScreen::Result::SettingsNotSaved);
         case ScreenId::TrackSummary:              return new TrackSummaryScreen(m);
     }
     return nullptr;

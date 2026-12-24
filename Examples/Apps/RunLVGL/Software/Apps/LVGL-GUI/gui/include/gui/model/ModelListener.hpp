@@ -43,9 +43,18 @@ public:
     }
     virtual void onSettings(const Settings& settings) { (void)settings; }
     virtual void onTrackState(const Track::State& state) { (void)state; }
+    /// The service could not start the track. By default the screen gives way
+    /// to the "not started" result (see Screen).
+    virtual void onTrackStartFailed() {}
+    /// The settings could not be saved; they apply until the app closes.
+    /// By default the screen gives way to the "not saved" notice (see Screen).
+    virtual void onSettingsSaveFailed() {}
+    virtual void onTrackSaveResult(CustomMessage::TrackSaveResult::Result result) { (void)result; }
     virtual void onTrackData(const Track::Data& data) { (void)data; }
     virtual void onLapChanged(uint8_t lapEnd) { (void)lapEnd; }
     virtual void onIntervalsPhaseAlert() {}
+    /// A pace or heart-rate alert played (Model::getRunAlert()).
+    virtual void onRunAlert() {}
     virtual void onIntervalsWorkoutCompleted() {}
     virtual void onActivitySummary(const ActivitySummary& summary) { (void)summary; }
     virtual void onAccessoryStatus(uint8_t state, const char* name) { (void)state; (void)name; }

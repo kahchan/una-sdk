@@ -41,6 +41,10 @@ namespace CustomMessage {
     constexpr SDK::MessageType::Type WORKOUT_DETAILS           = 0x00000014;
     constexpr SDK::MessageType::Type WORKOUT_DATA              = 0x00000015;
     constexpr SDK::MessageType::Type WORKOUT_STEP              = 0x00000016;
+    constexpr SDK::MessageType::Type RUN_ALERT                 = 0x00000019;
+    constexpr SDK::MessageType::Type TRACK_START_FAILED        = 0x0000001A;
+    constexpr SDK::MessageType::Type TRACK_SAVE_RESULT         = 0x0000001B;
+    constexpr SDK::MessageType::Type SETTINGS_SAVE_FAILED      = 0x0000001C;
 
     // GUI --> Service
     constexpr SDK::MessageType::Type SETTINGS_SAVE         = 0x0000000A;
@@ -141,6 +145,38 @@ namespace CustomMessage {
         }
     };
 
+    /// The track did not start: its activity file could not be created. The
+    /// track stays INACTIVE.
+    struct TrackStartFailed : public SDK::MessageBase {
+        TrackStartFailed() : SDK::MessageBase(TRACK_START_FAILED) {}
+    };
+
+    /// The settings file could not be written. The settings still apply
+    /// until the app closes.
+    struct SettingsSaveFailed : public SDK::MessageBase {
+        SettingsSaveFailed() : SDK::MessageBase(SETTINGS_SAVE_FAILED) {}
+    };
+
+    /// What became of a track stopped to be saved.
+    struct TrackSaveResult : public SDK::MessageBase {
+        enum class Result : uint8_t {
+            Saved,    ///< The activity file is finished and saved.
+            Failed,   ///< It could not be finished; recovery finishes it at the next start.
+            Empty,    ///< Nothing was recorded, so there was nothing to save.
+        };
+        Result result;
+        TrackSaveResult()
+            : SDK::MessageBase(TRACK_SAVE_RESULT)
+            , result(Result::Saved)
+        {}
+
+        explicit TrackSaveResult(Result result)
+            : TrackSaveResult()
+        {
+            this->result = result;
+        }
+    };
+
     struct TrackDataUpd : public SDK::MessageBase {
         Track::Data data;
         TrackDataUpd()
@@ -156,16 +192,30 @@ namespace CustomMessage {
     };
 
     struct LapEnded : public SDK::MessageBase {
-        uint32_t lapNum;
+        uint32_t    lapNum;     ///< The lap now running
+        // The lap that ended, so the GUI need not rely on the last
+        // TrackDataUpd to have arrived.
+        uint32_t    endedNum;   ///< Track::Data::lapNum
+        float       distance;   ///< m
+        std::time_t time;       ///< s
+        float       pace;       ///< s/m
         LapEnded()
             : SDK::MessageBase(LAP_END)
             , lapNum(0)
+            , endedNum(0)
+            , distance(0.0f)
+            , time(0)
+            , pace(0.0f)
         {}
 
-        explicit LapEnded(uint32_t lapNum)
+        LapEnded(uint32_t lapNum, uint32_t endedNum, const LapSummary& ended)
             : LapEnded()
         {
-            this->lapNum = lapNum;
+            this->lapNum   = lapNum;
+            this->endedNum = endedNum;
+            distance       = ended.distance;
+            time           = ended.duration;
+            pace           = ended.paceAvg;
         }
     };
 
@@ -342,6 +392,29 @@ namespace CustomMessage {
         {}
     };
 
+    /**
+     * A pace or heart-rate range alert, sent as it plays. @p value is the
+     * smoothed pace in s/m (as Track::Data::pace) for a pace alert, or the
+     * heart rate in bpm. Coming back in range sends nothing.
+     */
+    struct RunAlert : public SDK::MessageBase {
+        uint8_t kind;   ///< Track::RunAlertKind
+        float   value;
+
+        RunAlert()
+            : SDK::MessageBase(RUN_ALERT)
+            , kind(0)
+            , value(0.0f)
+        {}
+
+        RunAlert(Track::RunAlertKind kind, float value)
+            : RunAlert()
+        {
+            this->kind  = static_cast<uint8_t>(kind);
+            this->value = value;
+        }
+    };
+
     // GUI --> Service
     struct SettingsSave : public SDK::MessageBase {
         // Application settings
@@ -424,6 +497,32 @@ namespace CustomMessage {
     // The kernel's largest message block is 256 bytes.
     static_assert(sizeof(WorkoutData) <= 256, "WorkoutData must fit a message block");
     static_assert(sizeof(WorkoutStep) <= 256, "WorkoutStep must fit a message block");
+    static_assert(sizeof(RunAlert) <= 256, "RunAlert must fit a message block");
+    static_assert(sizeof(SettingsUpd) <= 256, "SettingsUpd must fit a message block");
+    static_assert(sizeof(TrackDataUpd) <= 256, "TrackDataUpd must fit a message block");
+    static_assert(sizeof(LapEnded) <= 256, "LapEnded must fit a message block");
+    static_assert(sizeof(Time) <= 256, "Time must fit a message block");
+    static_assert(sizeof(Battery) <= 256, "Battery must fit a message block");
+    static_assert(sizeof(GpsFix) <= 256, "GpsFix must fit a message block");
+    static_assert(sizeof(TrackStateUpd) <= 256, "TrackStateUpd must fit a message block");
+    static_assert(sizeof(TrackStartFailed) <= 256, "TrackStartFailed must fit a message block");
+    static_assert(sizeof(SettingsSaveFailed) <= 256, "SettingsSaveFailed must fit a message block");
+    static_assert(sizeof(TrackSaveResult) <= 256, "TrackSaveResult must fit a message block");
+    static_assert(sizeof(Summary) <= 256, "Summary must fit a message block");
+    static_assert(sizeof(IntervalsPhaseAlert) <= 256, "IntervalsPhaseAlert must fit a message block");
+    static_assert(sizeof(IntervalsWorkoutCompleted) <= 256, "IntervalsWorkoutCompleted must fit a message block");
+    static_assert(sizeof(AccessoryStatusUpd) <= 256, "AccessoryStatusUpd must fit a message block");
+    static_assert(sizeof(WorkoutList) <= 256, "WorkoutList must fit a message block");
+    static_assert(sizeof(WorkoutDetails) <= 256, "WorkoutDetails must fit a message block");
+    static_assert(sizeof(SettingsSave) <= 256, "SettingsSave must fit a message block");
+    static_assert(sizeof(TrackStart) <= 256, "TrackStart must fit a message block");
+    static_assert(sizeof(WorkoutDetailsRequest) <= 256, "WorkoutDetailsRequest must fit a message block");
+    static_assert(sizeof(WorkoutEnd) <= 256, "WorkoutEnd must fit a message block");
+    static_assert(sizeof(IntervalsNextPhase) <= 256, "IntervalsNextPhase must fit a message block");
+    static_assert(sizeof(TrackStop) <= 256, "TrackStop must fit a message block");
+    static_assert(sizeof(TrackPause) <= 256, "TrackPause must fit a message block");
+    static_assert(sizeof(TrackResume) <= 256, "TrackResume must fit a message block");
+    static_assert(sizeof(ManualLap) <= 256, "ManualLap must fit a message block");
 
 } // namespace CustomMessage
 

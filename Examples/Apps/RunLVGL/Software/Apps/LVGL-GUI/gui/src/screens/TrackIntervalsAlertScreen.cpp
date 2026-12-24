@@ -41,6 +41,33 @@ void TrackIntervalsAlertScreen::build()
 
 void TrackIntervalsAlertScreen::onShow()
 {
+    showPhase();
+
+    mDismiss = lv_timer_create(&TrackIntervalsAlertScreen::dismissCb, kDismissMs, this);
+    lv_timer_set_repeat_count(mDismiss, 1);
+}
+
+void TrackIntervalsAlertScreen::onKey(uint8_t code)
+{
+    if (ScreenManager::instance().popupKey(code) && mDismiss) {
+        // The switch comes on the next frame: the timer must not send the
+        // pop-up back to the Track screen before it.
+        lv_timer_pause(mDismiss);
+    }
+}
+
+void TrackIntervalsAlertScreen::onIntervalsPhaseAlert()
+{
+    showPhase();
+    if (mDismiss) {
+        lv_timer_reset(mDismiss);
+    }
+}
+
+void TrackIntervalsAlertScreen::showPhase()
+{
+    mModel.takePopup(Model::Popup::Phase);
+
     // Use the snapshot carried by the alert message, not the live track data,
     // which may not have caught up with the new phase yet.
     const Track::IntervalsData& iv = mModel.getPendingAlertIntervals();
@@ -50,7 +77,8 @@ void TrackIntervalsAlertScreen::onShow()
     switch (iv.phase) {
         case Track::IntervalsPhase::RUN:       title = "RUN";       color = Color::CYAN;        break;
         // Amber means too slow on a workout, so rest is white.
-        case Track::IntervalsPhase::REST:      title = "REST";      color = Color::WHITE; break;
+        // Run/Walk's REST phase is a walk.
+        case Track::IntervalsPhase::REST:      title = iv.runWalk ? "WALK" : "REST"; color = Color::WHITE; break;
         case Track::IntervalsPhase::COOL_DOWN: title = "COOL DOWN"; break;
         default: break;
     }
@@ -80,9 +108,6 @@ void TrackIntervalsAlertScreen::onShow()
     } else {
         lv_obj_add_flag(mRepeats, LV_OBJ_FLAG_HIDDEN);
     }
-
-    mDismiss = lv_timer_create(&TrackIntervalsAlertScreen::dismissCb, kDismissMs, this);
-    lv_timer_set_repeat_count(mDismiss, 1);
 }
 
 void TrackIntervalsAlertScreen::dismissCb(lv_timer_t* t)

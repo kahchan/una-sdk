@@ -103,6 +103,13 @@ void Model::saveSettings(const Settings& sett)
     SDK::send_msg<CustomMessage::SettingsSave>(mKernel, mSettings);
 }
 
+void Model::saveRunAlert(uint32_t value)
+{
+    Settings sett = mSettings;
+    RunAlerts::setField(mRunAlertField, value, mUnitsImperial, sett.runAlerts);
+    saveSettings(sett);
+}
+
 // GPS
 bool Model::hasGpsFix() const
 {
@@ -155,29 +162,54 @@ const Track::IntervalsData& Model::getPendingAlertIntervals() const
     return mPendingAlertIntervals;
 }
 
+RunAlerts::StartMode Model::startMode(bool intervalsRequested) const
+{
+    return RunAlerts::startMode(intervalsRequested, intervalsRequested ? kNoWorkout : mArmedWorkout,
+                                mSettings.runAlerts);
+}
+
 // mTrackData.intervals is pre-populated from settings so that the destination
 // screen has valid data before the first TRACK_DATA_UPDATE arrives from the
 // Service (~1 s after start). Mirrors Service::startTrack().
-void Model::trackStart(bool intervalsMode)
+bool Model::trackStart(bool intervalsMode)
 {
+    mLapCompare.reset();   // a new run: no lap before its first
     // An armed workout is followed unless Intervals were chosen; either way
     // it is used up by this run.
     const int16_t workout = intervalsMode ? kNoWorkout : mArmedWorkout;
+    // A plain Start runs Run/Walk when it is on; the service makes the same
+    // choice from the same settings, so the message stays as it was.
+    const bool runWalk = startMode(intervalsMode) == RunAlerts::StartMode::RunWalk;
+    const int16_t armed = mArmedWorkout;
     mArmedWorkout = kNoWorkout;
+    mStartedWorkout = armed;
 
-    mTrackData.intervalsMode = intervalsMode;
+    mTrackData.intervalsMode = intervalsMode || runWalk;
     mTrackData.workoutMode   = workout != kNoWorkout;
     if (mTrackData.workoutMode) {
         mMenu.track.set(App::MenuNav::TrackView::ID_WORKOUT_GAUGE);
-    } else if (intervalsMode) {
+    } else if (mTrackData.intervalsMode) {
         mMenu.track.set(App::MenuNav::TrackView::ID_INTERVALS);
     }
     mStepCard    = false;
+    mWaitingCount = 0;
     mWorkoutFace = WorkoutFace{};
     mWorkoutStep = WorkoutStepInfo{};
     mWorkoutNext = WorkoutStepInfo{};
 
-    if (intervalsMode) {
+    if (runWalk) {
+        // As Service::startTrack(): the timed RUN phase first, open repeats,
+        // no warm-up. The countdown goes straight to the RUN pop-up, before
+        // any INTERVALS_PHASE_ALERT, so it gets the same data now.
+        Track::IntervalsData& iv = mTrackData.intervals;
+        iv               = Track::IntervalsData{};
+        iv.phase         = Track::IntervalsPhase::RUN;
+        iv.metric        = Track::IntervalsMetric::TIME_REMAINING;
+        iv.repeat        = 1;
+        iv.phaseTimerSec = static_cast<time_t>(mSettings.runAlerts.runWalkRunSec);
+        iv.runWalk       = true;
+        mPendingAlertIntervals = iv;
+    } else if (intervalsMode) {
         const Settings::Intervals& cfg = mSettings.intervals;
         Track::IntervalsData& iv       = mTrackData.intervals;
 
@@ -210,7 +242,13 @@ void Model::trackStart(bool intervalsMode)
         }
     }
 
-    SDK::send_msg<CustomMessage::TrackStart>(mKernel, intervalsMode, workout);
+    if (!SDK::send_msg<CustomMessage::TrackStart>(mKernel, intervalsMode, workout)) {
+        LOG_ERROR("Can't send TrackStart\n");
+        mArmedWorkout = armed;   // not used up: nothing started
+        return false;
+    }
+    mStartPending = true;   // until the service reports the track's state
+    return true;
 }
 
 void Model::intervalsNextPhase()
@@ -245,6 +283,8 @@ const Track::Data& Model::getTrackData() const
 
 void Model::saveLap()
 {
+    // The track faces open the lap pop-up now, before LAP_END comes back.
+    keepLap();
     SDK::send_msg<CustomMessage::ManualLap>(mKernel);
 }
 
@@ -260,12 +300,12 @@ void Model::discardTrack()
 
 bool Model::isTrackSummaryAvailable() const
 {
-    return mActivitySummary != nullptr && mActivitySummary->time != 0;
+    return mActivitySummary.time != 0;
 }
 
 const ActivitySummary& Model::getTrackSummary() const
 {
-    return *mActivitySummary;
+    return mActivitySummary;
 }
 
 // Structured workouts
@@ -354,6 +394,47 @@ bool Model::takeStepCard()
     const bool card = mStepCard;
     mStepCard = false;
     return card;
+}
+
+void Model::takePopup(Popup popup)
+{
+    for (uint8_t i = 0; i < mWaitingCount; ++i) {
+        if (mWaiting[i] == popup) {
+            for (uint8_t j = i + 1; j < mWaitingCount; ++j) {
+                mWaiting[j - 1] = mWaiting[j];
+            }
+            --mWaitingCount;
+            return;
+        }
+    }
+}
+
+void Model::waitPopup(Popup popup)
+{
+    // Once each: one already waiting shows the latest data when it shows.
+    for (uint8_t i = 0; i < mWaitingCount; ++i) {
+        if (mWaiting[i] == popup) {
+            return;
+        }
+    }
+    if (mWaitingCount < kPopups) {
+        mWaiting[mWaitingCount++] = popup;
+    }
+}
+
+void Model::keepLap()
+{
+    // The track data still holds the lap that is ending.
+    keepLap(mTrackData.lapNum, mTrackData.lapDistance, mTrackData.lapTime, mTrackData.lapPace);
+}
+
+void Model::keepLap(uint32_t num, float distance, std::time_t time, float pace)
+{
+    mLap.num      = num;
+    mLap.distance = distance;
+    mLap.time     = time;
+    mLap.pace     = pace;
+    mLap.delta    = mLapCompare.add(mLap.num, static_cast<uint32_t>(mLap.time), mLap.distance);
 }
 
 // Private
@@ -468,6 +549,7 @@ bool Model::customMessageHandler(SDK::MessageBase* message)
         } break;
 
         case CustomMessage::TRACK_STATE_UPDATE: {
+            mStartPending = false;
             auto* msg = static_cast<CustomMessage::TrackStateUpd*>(message);
             if (mTrackState != msg->state) {
                 mTrackState = msg->state;
@@ -489,25 +571,65 @@ bool Model::customMessageHandler(SDK::MessageBase* message)
             if (mTrackState == Track::State::PAUSED) {
                 mPausedLapTaken = true;
             }
+            keepLap(msg->endedNum, msg->distance, msg->time, msg->pace);
+            waitPopup(Popup::Lap);
             modelListener->onLapChanged(static_cast<uint8_t>(msg->lapNum));
         } break;
 
         case CustomMessage::INTERVALS_PHASE_ALERT: {
             auto* msg              = static_cast<CustomMessage::IntervalsPhaseAlert*>(message);
             mPendingAlertIntervals = msg->intervals;
+            waitPopup(Popup::Phase);
             modelListener->onIntervalsPhaseAlert();
         } break;
 
+        case CustomMessage::RUN_ALERT: {
+            auto* msg       = static_cast<CustomMessage::RunAlert*>(message);
+            mRunAlert.kind  = static_cast<Track::RunAlertKind>(msg->kind);
+            mRunAlert.value = msg->value;
+            waitPopup(Popup::RunAlert);
+            modelListener->onRunAlert();
+        } break;
+
         case CustomMessage::INTERVALS_WORKOUT_COMPLETED: {
+            waitPopup(Popup::Completed);
             modelListener->onIntervalsWorkoutCompleted();
         } break;
 
         case CustomMessage::SUMMARY: {
             auto* msg = static_cast<CustomMessage::Summary*>(message);
             if (msg->summary) {
-                mActivitySummary = msg->summary;
-                modelListener->onActivitySummary(*mActivitySummary);
+                // A copy: the message only lends the service's summary.
+                mActivitySummary = *msg->summary;
+                modelListener->onActivitySummary(mActivitySummary);
             }
+        } break;
+
+        case CustomMessage::SETTINGS_SAVE_FAILED: {
+            LOG_ERROR("Settings not saved\n");
+            // Not during a track, nor while one is counting down or
+            // starting: the notice leads to the main screen.
+            if (mTrackState == Track::State::INACTIVE && !mStartPending
+                && !mCountingDown) {
+                modelListener->onSettingsSaveFailed();
+            }
+        } break;
+
+        case CustomMessage::TRACK_START_FAILED: {
+            LOG_ERROR("Track not started\n");
+            mStartPending = false;
+            // Nothing started: the workout the start used up is armed
+            // again, unless another has been armed since.
+            if (mArmedWorkout == kNoWorkout) {
+                mArmedWorkout = mStartedWorkout;
+            }
+            mStartedWorkout = kNoWorkout;
+            modelListener->onTrackStartFailed();
+        } break;
+
+        case CustomMessage::TRACK_SAVE_RESULT: {
+            auto* msg = static_cast<CustomMessage::TrackSaveResult*>(message);
+            modelListener->onTrackSaveResult(msg->result);
         } break;
 
         case CustomMessage::WORKOUT_LIST: {

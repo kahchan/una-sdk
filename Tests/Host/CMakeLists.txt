@@ -38,6 +38,7 @@ add_executable(una-sdk-host-tests
     appconfig/AppConfig_test.cpp
     apps/Running/Settings_test.cpp
     apps/Running/SettingsSerializer_test.cpp
+    apps/Running/ActivitySummarySerializer_test.cpp
     calibration/OutdoorStrideCalibrator_test.cpp
     calibration/StrideLut_test.cpp
     calibration/StrideMath_test.cpp
@@ -55,10 +56,15 @@ add_executable(una-sdk-host-tests
     workout/WorkoutLibrary_test.cpp
     workout/StepLabel_test.cpp
     apps/Running/ActivityWriter_test.cpp
+    apps/Running/RunAlerts_test.cpp
+    apps/Running/RunAlertsSettings_test.cpp
+    apps/Running/LapCompare_test.cpp
     sensorlayer/HeartRateParser_test.cpp
     sensorlayer/HeartRateExParser_test.cpp
+    sensorlayer/RrIntervalParser_test.cpp
     simulator/FileSystemMock_test.cpp
     simulator/GpxReplay_test.cpp
+    simulator/Automation_test.cpp
     sensorlayer/GyroscopeParser_test.cpp
     sensorlayer/MagneticFieldParser_test.cpp
     sensorlayer/MagneticFieldRawParser_test.cpp
@@ -84,7 +90,9 @@ add_executable(una-sdk-host-tests
     "${UNA_SDK_ROOT}/Examples/Apps/Alarm/Software/Libs/Sources/AlarmManager.cpp"
     "${UNA_SDK_ROOT}/Examples/Apps/Timer/Software/Libs/Sources/TimerManager.cpp"
     "${UNA_SDK_ROOT}/Examples/Apps/Running/Software/Libs/Sources/SettingsSerializer.cpp"
+    "${UNA_SDK_ROOT}/Examples/Apps/Running/Software/Libs/Sources/ActivitySummarySerializer.cpp"
     "${UNA_SDK_ROOT}/Examples/Apps/Running/Software/Libs/Sources/ActivityWriter.cpp"
+    "${UNA_SDK_ROOT}/Examples/Apps/Running/Software/Libs/Sources/RunAlerts.cpp"
     "${UNA_SDK_ROOT}/Libs/Source/Calibration/OutdoorStrideCalibrator.cpp"
     "${UNA_SDK_ROOT}/Libs/Source/Calibration/StrideLut.cpp"
     "${UNA_SDK_ROOT}/Libs/Source/Calibration/CadenceStrideModel.cpp"
@@ -135,3 +143,6 @@ target_link_libraries(una-sdk-host-tests PRIVATE
 
 enable_testing()
 add_test(NAME una-sdk-host-tests COMMAND una-sdk-host-tests)
+
+# TrackRun keeps its tests with the app; they build and run here too.
+add_subdirectory("${UNA_SDK_ROOT}/Examples/Apps/TrackRun/Tests/Host" trackrun)

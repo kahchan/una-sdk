@@ -36,10 +36,21 @@ void TrackIntervalsCompletedScreen::build()
 
 void TrackIntervalsCompletedScreen::onShow()
 {
+    mModel.takePopup(Model::Popup::Completed);
+
     // Only a notice: the service has already left intervals mode and opened a
     // fresh lap, so the session continues on the normal track faces.
     mDismiss = lv_timer_create(&TrackIntervalsCompletedScreen::dismissCb, kDismissMs, this);
     lv_timer_set_repeat_count(mDismiss, 1);
+}
+
+void TrackIntervalsCompletedScreen::onKey(uint8_t code)
+{
+    if (ScreenManager::instance().popupKey(code) && mDismiss) {
+        // The switch comes on the next frame: the timer must not send the
+        // pop-up back to the Track screen before it.
+        lv_timer_pause(mDismiss);
+    }
 }
 
 void TrackIntervalsCompletedScreen::dismissCb(lv_timer_t* t)

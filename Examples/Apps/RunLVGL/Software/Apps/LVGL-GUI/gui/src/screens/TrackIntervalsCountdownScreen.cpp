@@ -54,9 +54,15 @@ bool TrackIntervalsCountdownScreen::isWorkout() const
     return lib != nullptr && armed >= 0 && static_cast<size_t>(armed) < lib->size();
 }
 
+bool TrackIntervalsCountdownScreen::isRunWalk() const
+{
+    return mModel.startMode(mModel.isPendingIntervalsMode()) == RunAlerts::StartMode::RunWalk;
+}
+
 void TrackIntervalsCountdownScreen::onShow()
 {
     mModel.resetIdleTimer();
+    mModel.setCountingDown(true);
 
     const bool imperial = mModel.isUnitsImperial();
     char buf[64];
@@ -72,6 +78,19 @@ void TrackIntervalsCountdownScreen::onShow()
         WorkoutUi::fitWidth(buf, sizeof(buf), font, kLineW);
         lv_label_set_text(mRun, buf);
         snprintf(buf, sizeof(buf), "%u steps", static_cast<unsigned>(e.steps));
+        lv_label_set_text(mRest, buf);
+    } else if (isRunWalk()) {
+        // Run/Walk repeats until stopped: "Reps: Open", then both times.
+        const Settings::RunAlerts& ra = mModel.getSettings().runAlerts;
+        char reps[8];
+        Fmt::intervalsRepeats(reps, sizeof(reps), 0);
+        snprintf(buf, sizeof(buf), "Reps: %s", reps);
+        lv_label_set_text(mReps, buf);
+        Fmt::intervalsPhaseSummary(buf, sizeof(buf), "Run", Settings::Intervals::TIME, ra.runWalkRunSec, 0.0f,
+                                   imperial);
+        lv_label_set_text(mRun, buf);
+        Fmt::intervalsPhaseSummary(buf, sizeof(buf), "Walk", Settings::Intervals::TIME, ra.runWalkWalkSec, 0.0f,
+                                   imperial);
         lv_label_set_text(mRest, buf);
     } else {
         const Settings::Intervals& iv = mModel.getSettings().intervals;
@@ -98,15 +117,38 @@ void TrackIntervalsCountdownScreen::onShow()
     lv_anim_start(&a);
 }
 
+void TrackIntervalsCountdownScreen::onHide()
+{
+    // Cancelled or started: either way the countdown is over.
+    mModel.setCountingDown(false);
+}
+
 void TrackIntervalsCountdownScreen::onKey(uint8_t code)
 {
     namespace Btn = SDK::GUI::Button;
     if (code == Btn::R1) {
         startTrack();
     } else if (code == Btn::R2) {
-        lv_anim_delete(this, nullptr);
-        ScreenManager::instance().goTo(isWorkout() ? ScreenId::Main : ScreenId::MenuIntervals);
+        cancel();
     }
+}
+
+void TrackIntervalsCountdownScreen::onSuspend()
+{
+    // The countdown runs on the wall clock, so left alone it would start
+    // the run on resume, unseen. A suspend cancels it, as R2 does.
+    cancel();
+}
+
+void TrackIntervalsCountdownScreen::cancel()
+{
+    if (mStarted) {
+        // The run is on and its screen is on the way: leave it be.
+        return;
+    }
+    lv_anim_delete(this, nullptr);
+    // A workout or Run/Walk came from Start on the main menu.
+    ScreenManager::instance().goTo(isWorkout() || isRunWalk() ? ScreenId::Main : ScreenId::MenuIntervals);
 }
 
 void TrackIntervalsCountdownScreen::animExecCb(void* var, int32_t value)
@@ -135,13 +177,24 @@ void TrackIntervalsCountdownScreen::startTrack()
     }
     mStarted = true;
     lv_anim_delete(this, nullptr);
+    // A start that can't be sent shows the "not started" result, which
+    // leads back to the main screen.
     if (isWorkout()) {
         // The step card for the first step follows from the Track screen.
-        mModel.trackStart(false);
-        ScreenManager::instance().goTo(ScreenId::Track);
+        ScreenManager::instance().goTo(mModel.trackStart(false) ? ScreenId::Track
+                                                                : ScreenId::TrackStartFailed);
         return;
     }
-    mModel.trackStart(true);
+    if (isRunWalk()) {
+        // Run/Walk opens with the RUN pop-up (the model pre-filled it).
+        ScreenManager::instance().goTo(mModel.trackStart(false) ? ScreenId::TrackIntervalsAlert
+                                                                : ScreenId::TrackStartFailed);
+        return;
+    }
+    if (!mModel.trackStart(true)) {
+        ScreenManager::instance().goTo(ScreenId::TrackStartFailed);
+        return;
+    }
     // With a warm-up the track faces come first; otherwise the RUN alert opens
     // the workout (the model pre-filled its snapshot in trackStart()).
     ScreenManager::instance().goTo(mModel.getSettings().intervals.warmUp ? ScreenId::Track

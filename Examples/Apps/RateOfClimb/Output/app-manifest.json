@@ -1,0 +1,23 @@
+{
+  "manifest_version": 1,
+  "type": [
+    "utility"
+  ],
+  "name": "Rate of Climb",
+  "icon": "Resources/icon_60x60.png",
+  "binary": "RateOfClimb_0.1.0.uapp",
+  "appVersion": "0.1.0",
+  "minKernelVersion": "1.4.0",
+  "requiredHardware": [],
+  "stravaExport": false,
+  "description": "Counts the metres you climb on foot all day and adds them up towards real mountains, from Rangitoto to Olympus Mons on Mars. No start and no stop: every stair counts. Lifts are left out.",
+  "id": "0000000000000006",
+  "supportsLaps": false,
+  "supportsDistance": false,
+  "supportsTrack": false,
+  "supportsHeartbeat": false,
+  "supportsElevation": false,
+  "supportsStep": false,
+  "supportsSpeed": "none",
+  "customMeasures": []
+}

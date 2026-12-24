@@ -83,4 +83,4 @@ If another screen comes to the front, a session goes on and the cues still come.
 
 Simulator: set `UNA_SDK`, then `cmake -S Software/Apps/LVGL-GUI/simulator -B Software/Apps/LVGL-GUI/simulator/build`, build it, and run `AmbushSimulator` from `build/bin`. The `AMBUSH_SIM_*` variables are described in `GuiApp.cpp`.
 
-Watch: put the ARM toolchain on `PATH`, then `cmake -S Software/Apps/Ambush-CMake -B build -DUNA_PYTHON_EXECUTABLE=<python with pyelftools>`. The App ID and the icon are placeholders.
+Watch: put the ARM toolchain on `PATH`, then `cmake -S Software/Apps/Ambush-CMake -B build -DUNA_PYTHON_EXECUTABLE=<python with pyelftools>`. The App ID is a placeholder. `una-ambush/tools/icon.py` draws the icons: the dial just after the first burst, in panel colours only.

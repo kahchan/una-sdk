@@ -36,6 +36,9 @@ public:
     // course: the last run here, or nullptr. guess: how long 5 km may take, for the time before there is a pace.
     void start(uint32_t now, const Track *course, Geo courseStart, uint16_t guess);
 
+    // After a copy from a file: the clock of the watch began again, and `elapsed` ms of the run are over.
+    void resume(uint32_t now, uint32_t elapsed, const Track *course);
+
     // A position the sensor calls valid.
     void fix(uint32_t now, Geo p);
     // Call at least each second. True when the GPS was lost just now.

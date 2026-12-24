@@ -33,6 +33,8 @@ constexpr uint32_t kSettleMs = 2000;         // Open this soon after the start i
 constexpr uint32_t kStopMs = 30000;          // "Stop here?" without an answer: the run goes on
 constexpr uint32_t kAnswerMs = 10 * 60000;   // the finish without an answer: ink it
 constexpr uint32_t kLongestMs = 3 * 3600000;
+constexpr uint32_t kSaveMs = 30000;          // the most of a run that a restart can cost
+constexpr uint32_t kAwayMs = 10 * 60000;     // off for longer than this: the runner probably stopped
 constexpr uint8_t  kGoodFixes = 3;           // the first position of a cold GPS is often far off
 
 constexpr float kNearStart = 150;            // metres from a course's start
@@ -160,7 +162,57 @@ void Service::start()
         mRun.start(nowMs(mKernel), nullptr, {}, kGuess);
         mResumed = true;
         go(Stage::DONE, nowMs(mKernel));
+        mKernel.fs.remove(kGoingPath);
+    } else {
+        resume(nowMs(mKernel));
     }
+}
+
+void Service::resume(uint32_t now)
+{
+    static Going going;
+    if (!load(mKernel, kGoingPath, going)) {
+        return;
+    }
+    // The clock of the kernel starts at 0 again; only the time of day says how long the watch was off.
+    const int64_t away = (static_cast<int64_t>(utc()) - going.utc) * 1000;
+    mRun = going.run;
+    mRunDay = going.day;
+    mHasPlace = going.hasPlace;
+    mSplit = going.split;
+    setCourse(mCourses.find(going.course));
+    const Track *course = mCourse ? &mLastTrack.track : nullptr;
+    if (away < 0 || away + going.elapsed >= kLongestMs) {   // the time of day is wrong, or that run is long over
+        mRun.resume(now, going.elapsed, course);
+        mRun.mark(now);
+        if (mRun.markedSecs() >= 60) {
+            keep();
+        }
+        end(now);
+        return;
+    }
+    const uint32_t elapsed = going.elapsed + static_cast<uint32_t>(away);
+    mRunStart = now - elapsed;
+    mSaved = now;
+    mRun.resume(now, elapsed, course);
+    mRun.mark(mRunStart + going.elapsed);
+    setRows();
+    mTarget = Splits::even(mState.target);
+    go(away > kAwayMs ? Stage::SHORT : Stage::RUN, now);
+}
+
+void Service::saveGoing(uint32_t now)
+{
+    static Going going;
+    mSaved = now;
+    going.elapsed = mRun.elapsed(now);
+    going.utc = utc();
+    going.day = mRunDay;
+    going.course = mCourse ? mCourse->number : kNoCourse;
+    going.split = mSplit;
+    going.hasPlace = mHasPlace;
+    going.run = mRun;
+    save(mKernel, kGoingPath, going);
 }
 
 // What the phone app wrote. A field left empty there changes nothing here.
@@ -232,12 +284,18 @@ void Service::run()
             case SDK::MessageType::COMMAND_APP_NOTIF_GUI_RUN:
                 mGui = true;
                 snapshot();
+                if (mStage != Stage::IDLE && mStage != Stage::DONE && !mGps.isConnected()) {
+                    mGps.connect();   // a run from before a restart
+                }
                 break;
             default:
                 break;
         }
         mKernel.comm.releaseMessage(msg);
         if (type == SDK::MessageType::COMMAND_APP_STOP || type == SDK::MessageType::COMMAND_APP_NOTIF_GUI_STOP) {
+            if (mStage >= Stage::RUN && mStage != Stage::DONE) {
+                saveGoing(now);
+            }
             mGps.disconnect();
             return;
         }
@@ -312,6 +370,9 @@ void Service::onTime(uint32_t now)
                 keep();
                 end(now);
                 return;
+            }
+            if (now - mSaved >= kSaveMs) {
+                saveGoing(now);
             }
             if (mStage == Stage::STOP && gone >= kStopMs) {
                 go(Stage::RUN, now);
@@ -496,6 +557,7 @@ void Service::onDo(const CustomMessage::Do &m, uint32_t now)
             if (open) {
                 ink();
             } else if (back && !mResumed) {
+                saveGoing(now);
                 mKernel.fs.remove(kPendingPath);
                 go(Stage::RUN, now);
             }
@@ -570,17 +632,19 @@ void Service::begin(uint32_t now)
         mRun.fix(now, mHere);
     }
     mRunStart = now;
+    mRunDay = today();
     mSplit = 0;
     mResumed = false;
     play(CUE_GO);
     go(Stage::RUN, now);
     save(mKernel, kStatePath, mState);   // the rival and the target
+    saveGoing(now);
 }
 
 void Service::finish(bool full, uint32_t now)
 {
     mPending.magic = Pending::kMagic;
-    mPending.day = today();
+    mPending.day = mRunDay;
     mPending.course = mCourse ? mCourse->number : kNoCourse;
     mPending.hasOrigin = mHasPlace;
     mPending.origin = mRun.origin();
@@ -588,18 +652,42 @@ void Service::finish(bool full, uint32_t now)
     mYear.year = 0;
     play(CUE_DONE);
     go(Stage::DONE, now);
-    save(mKernel, kPendingPath, mPending);
+    if (save(mKernel, kPendingPath, mPending)) {
+        mKernel.fs.remove(kGoingPath);
+    }
 }
 
 void Service::keep()
 {
     mRun.finish(false, mPending.track, mPending.splits);
-    mPending.magic = Pending::kMagic;
-    mPending.day = today();
-    mPending.course = mCourse ? mCourse->number : kNoCourse;
-    mPending.hasOrigin = mHasPlace;
-    mPending.origin = mRun.origin();
-    save(mKernel, Path::kept(mPending.day, mPending.splits.secs).s, mPending);
+    addKept(mPending.splits, mPending.track, mRunDay);
+}
+
+bool Service::addKept(const Splits &splits, const Track &track, int32_t day)
+{
+    static TrackFile file;
+    static Kept kept;
+    const KeptRun run{day, splits.secs, splits.metres};
+    file.track = track;
+    if (!save(mKernel, Path::kept(run).s, file)) {
+        return false;
+    }
+    kept = Kept();
+    load(mKernel, kKeptPath, kept);
+    KeptRun *const from = kept.run, *end = from + kept.count;
+    end = std::remove_if(from, end, [&](const KeptRun &r) { return r.day == day && r.secs == run.secs; });   // the same file
+    if (end == from + Kept::kMax) {
+        mKernel.fs.remove(Path::kept(*--end).s);
+    }
+    std::copy_backward(from, end, end + 1);
+    *from = run;
+    kept.count = static_cast<uint8_t>(end + 1 - from);
+    if (!save(mKernel, kKeptPath, kept)) {
+        return false;
+    }
+    ++mFiles;
+    ++mKept;
+    return true;
 }
 
 bool Service::canInk(int32_t day)
@@ -668,8 +756,9 @@ void Service::ink()
     const uint32_t now = nowMs(mKernel);
     const int32_t day = mPending.day;
     if (!canInk(day)) {
-        save(mKernel, Path::kept(day, mPending.splits.secs).s, mPending);
-        mKernel.fs.remove(kPendingPath);
+        if (addKept(mPending.splits, mPending.track, day)) {
+            mKernel.fs.remove(kPendingPath);
+        }
         end(now);
         return;
     }
@@ -721,6 +810,9 @@ void Service::ink()
 void Service::end(uint32_t now)
 {
     mGps.disconnect();
+    if (mKernel.fs.exist(kGoingPath)) {
+        mKernel.fs.remove(kGoingPath);
+    }
     mResumed = false;
     mRowCount = 0;
     mCourse = nullptr;
@@ -772,6 +864,7 @@ void Service::snapshot()
     m->slot = slotOf(m->today);
     m->files = mFiles;
     m->inked = mInked;
+    m->kept = mKept;
     m->flags = (mState.seen ? Snap::SEEN : 0) | (running && mRun.lost() ? Snap::LOST : 0) | (done && canInk(mPending.day) ? Snap::CAN_INK : 0)
         | (mResumed ? 0 : Snap::CAN_GO_ON) | (mHasPlace ? Snap::HAS_PLACE : 0);
     std::memcpy(m->id, mState.id, sizeof m->id);

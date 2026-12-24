@@ -8,7 +8,7 @@ set(APP_TYPE "Utility")
 set(DEV_ID "UNA")
 # Placeholder: get the real App ID from the store before an upload, and set it in Output/app-manifest.json too
 set(APP_ID "0000000000000005")
-set(BUILD_VERSION "0.1.0")
+set(BUILD_VERSION "0.2.0")
 set(RESOURCES_PATH "${CMAKE_CURRENT_SOURCE_DIR}/../../../Resources")
 set(OUTPUT_PATH "${CMAKE_CURRENT_SOURCE_DIR}/../../../Output")
 set(LIBS_PATH "${CMAKE_CURRENT_SOURCE_DIR}/../../Libs")

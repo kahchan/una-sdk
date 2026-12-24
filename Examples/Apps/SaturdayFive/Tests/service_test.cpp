@@ -206,6 +206,85 @@ int main(int, char **argv)
     b.act(Act::OPEN);
     CHECK(b.s().inked == 1 && b.file<Year>("Data/y2027.bin").week[3].course == 2);
 
+    sCase = "restart in the middle of a run";
+    b.close();
+    b.open(dayOf(2027, 1, 30));
+    b.begin(porirua, 5);
+    b.wait(1000);
+    CHECK(b.has(kGoingPath));
+    b.crash(dayOf(2027, 1, 30), 60);
+    CHECK(b.in(Stage::RUN) && b.comm.connected && std::abs(int(b.s().stageMs / 1000) - 1060) < 3 && b.s().courseNumber == 1);
+    CHECK(b.s().flags & Snap::CAN_GO_ON);
+    b.wait(porirua.secs() - 1060);
+    CHECK(!(b.s().flags & Snap::LOST) && std::fabs(b.s().metres - 5000) < 100);
+    b.act(Act::OPEN);
+    CHECK(b.in(Stage::DONE) && std::abs(int(b.s().secs) - int(porirua.secs())) < 3 && !b.has(kGoingPath));
+    b.act(Act::OPEN);
+    CHECK(b.s().inked == 1 && b.file<Year>("Data/y2027.bin").week[4].course == 1);
+
+    sCase = "restart on a new course";
+    b.close();
+    b.open(dayOf(2027, 2, 6));
+    b.fs.files["Data/courses.bin"].exists = false;
+    b.close();
+    b.open(dayOf(2027, 2, 6));
+    b.begin(porirua, 5);
+    b.wait(700);
+    b.crash(dayOf(2027, 2, 6), 40);
+    b.wait(porirua.secs() - 740);
+    CHECK(b.in(Stage::RUN) && std::fabs(b.s().metres - 5000) < 250);
+    b.act(Act::OPEN);
+    b.act(Act::BACK);
+    CHECK(b.in(Stage::RUN) && b.has(kGoingPath) && !b.has(kPendingPath));
+    b.act(Act::OPEN);
+    b.act(Act::OPEN);
+    CHECK(b.s().inked == 1 && !b.has(kGoingPath));
+
+    sCase = "closed during a run";
+    b.close();
+    b.open(dayOf(2027, 2, 13));
+    b.begin(porirua, 5);
+    b.wait(615);
+    b.close();
+    b.open(dayOf(2027, 2, 13), 5);
+    CHECK(b.in(Stage::RUN) && std::abs(int(b.s().stageMs / 1000) - 620) < 3 && !(b.s().flags & Snap::LOST));
+
+    sCase = "opened again after a long time";
+    int all = b.kept();
+    b.crash(dayOf(2027, 2, 13), 1500);
+    CHECK(b.in(Stage::SHORT) && b.s().secs >= 590 && b.s().secs < 625 && b.s().metres > 1800);
+    b.act(Act::BACK);
+    CHECK(b.in(Stage::RUN) && std::abs(int(b.s().stageMs / 1000) - 2120) < 40);
+    b.close();
+    b.open(dayOf(2027, 2, 13), 9 * 3600);
+    CHECK(b.in(Stage::IDLE) && !b.has(kGoingPath) && b.kept() == all + 1 && !b.comm.connected);
+    b.begin(porirua, 5);
+    b.wait(300);
+    b.close();
+    b.open(dayOf(2027, 2, 12));                 // the clock was set back
+    CHECK(b.in(Stage::IDLE) && !b.has(kGoingPath) && b.kept() == all + 2);
+    CHECK(b.file<Kept>(kKeptPath).run[0].day == dayOf(2027, 2, 13) && b.file<Kept>(kKeptPath).run[0].secs == 300);
+    b.close();
+    b.open(dayOf(2027, 2, 14));
+
+    sCase = "many kept runs";
+    for (int i = 0; i < 24; ++i) {
+        b.begin(porirua, 4);
+        b.wait(60 + i);
+        b.act(Act::OPEN);
+        b.act(Act::OPEN);
+        const int before = b.s().kept;
+        b.act(Act::OPEN);
+        CHECK(b.in(Stage::IDLE) && b.s().kept == before + 1);
+    }
+    {
+        const Kept k = b.file<Kept>(kKeptPath);
+        CHECK(k.count == Kept::kMax && b.kept() == Kept::kMax && k.run[0].secs == 83 && k.run[19].secs == 64);
+        for (const KeptRun &r : k.run) {
+            CHECK(b.file<TrackFile>(Path::kept(r).s).track.n > 5 && r.metres > 100);
+        }
+    }
+
     sCase = "nobody presses Open";
     b.begin(porirua, 7);
     b.wait(3 * 3600 + 5);
@@ -262,7 +341,7 @@ int main(int, char **argv)
     b.runAll(porirua);
     b.fs.failWritesAfterBytes = b.fs.bytesWritten;
     b.act(Act::OPEN);
-    CHECK(b.in(Stage::IDLE) && b.has(kPendingPath));
+    CHECK(b.in(Stage::IDLE) && b.has(kPendingPath) && !b.has(kGoingPath));
     b.fs.failWritesAfterBytes = static_cast<size_t>(-1);
     b.close();
     b.open(sat);

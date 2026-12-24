@@ -73,9 +73,10 @@ void Screens::paint(const View &v)
     }
     switch (v.scene) {
         case Scene::INTRO:    intro(v); break;
-        case Scene::EMPTY:    empty(); break;
+        case Scene::EMPTY:    empty(v); break;
         case Scene::HOME:     home(v); break;
-        case Scene::WEEK:     week(v); break;
+        case Scene::WEEK:
+        case Scene::KEPT:     week(v); break;
         case Scene::FINDING:
             canvas.clear(kWhite);
             rim(WIDE, v.play * 360, kBlue, 0);
@@ -279,7 +280,7 @@ void Screens::intro(const View &v)
     mark(kOpen);
 }
 
-void Screens::empty()
+void Screens::empty(const View &v)
 {
     canvas.clear(kWhite);
     canvas.arc(0, 360, 104.5f, .8f, kGrey);
@@ -292,6 +293,9 @@ void Screens::empty()
     canvas.text("Saturday", kMid, 151, kText32, kBlack);
     key(kOpen, "Start");
     key(kDown, "My ID");
+    if (v.hasKept) {
+        key(kUp, "Kept");
+    }
     mark(kBack);
 }
 
@@ -354,10 +358,14 @@ void Screens::week(const View &v)
         canvas.dot(at(0), 9, kBlue);
     }
     rim(THIN, 360, kPale, kPale);
-    canvas.line({40, 140}, {200, 140}, 1.6f, kBlack);
-    canvas.line({44, 143}, {196, 143}, .8f, kGrey);
-    canvas.text(*clock(v.secs), kMid, 177, kTime38, kBlack);
-    canvas.text(*dayMonth(v.date, v.title), kMid, 198, kText17, kBlack);
+    const float up = v.scene == Scene::KEPT ? 9 : 0;   // room for one more line
+    canvas.line({40, 140 - up}, {200, 140 - up}, 1.6f, kBlack);
+    canvas.line({44, 143 - up}, {196, 143 - up}, .8f, kGrey);
+    canvas.text(*clock(v.secs), kMid, 177 - up, kTime38, kBlack);
+    canvas.text(*dayMonth(v.date, v.title), kMid, 198 - up, kText17, kBlack);
+    if (v.scene == Scene::KEPT) {
+        canvas.text("Not inked", kMid, 207, kText17, kGrey);
+    }
     if (v.canStep) {
         mark(kUp);
         mark(kDown);

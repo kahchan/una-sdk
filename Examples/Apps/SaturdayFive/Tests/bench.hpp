@@ -130,9 +130,9 @@ struct Bench {
         m->setType(type);
         comm.in.push_back(m);
     }
-    void open(int32_t day)
+    void open(int32_t day, int64_t later = 0)   // later: seconds after 11:00
     {
-        simTime() = std::time_t(day) * 86400 + 86400 - 3600 * 13;   // 11:00 UTC; the test runs with TZ=UTC
+        simTime() = std::time_t(day) * 86400 + 86400 - 3600 * 13 + later;   // 11:00 UTC; the test runs with TZ=UTC
         sys.nowMs = kT0;
         comm.in.clear();
         comm.connected = comm.ended = false;
@@ -148,6 +148,17 @@ struct Bench {
         });
         post(MT::COMMAND_APP_NOTIF_GUI_RUN);
         wait(0);
+    }
+    // The watch dies in the middle of a run (no message, so nothing is saved) and the app is opened `secs` later.
+    // The time of day stands still while the kernel's clock runs here, so the run since the last save is added.
+    void crash(int32_t day, int64_t secs)
+    {
+        const auto saved = fs.files;
+        const double lost = double(comm.last.stageMs / 1000 - file<Going>(kGoingPath).elapsed / 1000);
+        close();
+        fs.files = saved;
+        comm.at += secs;
+        open(day, secs + std::lround(lost));
     }
     void close()
     {

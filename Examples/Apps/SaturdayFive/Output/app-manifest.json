@@ -5,8 +5,8 @@
   ],
   "name": "Saturday Five",
   "icon": "Resources/icon_60x60.png",
-  "binary": "SaturdayFive_0.1.0.uapp",
-  "appVersion": "0.1.0",
+  "binary": "SaturdayFive_0.2.0.uapp",
+  "appVersion": "0.2.0",
   "minKernelVersion": "1.4.0",
   "requiredHardware": [
     "GPS"

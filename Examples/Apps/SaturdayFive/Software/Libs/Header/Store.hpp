@@ -91,6 +91,29 @@ struct Pending {
     Track    track;
 };
 
+// A run on its way, saved now and then: the watch may restart.
+struct Going {
+    static constexpr uint32_t kMagic = 0x47354636;
+    uint32_t magic = kMagic;
+    uint32_t elapsed = 0;             // ms, when this was saved
+    int64_t  utc = 0;                 // ... and the time of day then, in seconds
+    int32_t  day = 0;
+    uint16_t course = kNoCourse;
+    uint8_t  split = 0;
+    bool     hasPlace = false;
+    Run      run;
+};
+
+// Runs that the runner kept but that are not in the rosette, the newest first. Each has a track file of its own.
+struct KeptRun { int32_t day = 0; uint16_t secs = 0, metres = 0; };
+struct Kept {
+    static constexpr uint32_t kMagic = 0x4B354637;
+    static constexpr uint8_t kMax = 20;
+    uint32_t magic = kMagic;
+    uint8_t  count = 0;
+    KeptRun  run[kMax];
+};
+
 struct TrackFile {
     static constexpr uint32_t kMagic = 0x54354635;
     uint32_t magic = kMagic;
@@ -99,12 +122,13 @@ struct TrackFile {
 
 constexpr const char *kDir = "Data";
 constexpr const char *kStatePath = "Data/state.bin", *kCoursesPath = "Data/courses.bin", *kPendingPath = "Data/pending.bin";
+constexpr const char *kGoingPath = "Data/going.bin", *kKeptPath = "Data/others.bin";
 
 struct Path {
     char s[32];
     static Path year(int y) { Path p; std::snprintf(p.s, sizeof p.s, "Data/y%d.bin", y); return p; }
     static Path track(Slot k) { Path p; std::snprintf(p.s, sizeof p.s, "Data/t%d_%02d.bin", k.year, k.week); return p; }
-    static Path kept(int32_t day, uint16_t secs) { Path p; std::snprintf(p.s, sizeof p.s, "Data/k%d_%u.bin", static_cast<int>(day), secs); return p; }
+    static Path kept(const KeptRun &r) { Path p; std::snprintf(p.s, sizeof p.s, "Data/k%d_%u.bin", static_cast<int>(r.day), r.secs); return p; }
 };
 
 bool readFile(const SDK::Kernel &kernel, const char *path, void *data, size_t size);

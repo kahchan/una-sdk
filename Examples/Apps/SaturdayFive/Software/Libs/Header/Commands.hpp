@@ -40,6 +40,7 @@ struct Snapshot : public SDK::MessageBase {
     uint8_t  flags = 0;
     uint16_t files = 0;           // goes up with each change of the saved files
     uint16_t inked = 0;           // goes up when a run was inked: show it
+    uint16_t kept = 0;            // goes up when a run was kept, but not inked: show it
     Five::Slot slot = {0, 0};     // the place of today on the dial
     int32_t  today = 0;
     char     id[Five::kIdMax + 1] = {};

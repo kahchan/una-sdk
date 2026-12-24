@@ -3,7 +3,7 @@
 Run 5 km every Saturday. The route of each run is inked into a rosette, one line for each Saturday of the year. The
 design is in `design/SPEC.md` at the top of this project.
 
-Version 0.1.0. It was tested in the simulator only. No watch has run it.
+Version 0.2.0. It was tested in the simulator only. No watch has run it.
 
 ## How it is built
 
@@ -15,12 +15,13 @@ Version 0.1.0. It was tested in the simulator only. No watch has run it.
   that they changed.
 
 Files, in `Data/`: `state.bin` (ID, names, rival, last run), `courses.bin`, `y2026.bin` (the lines of one year),
-`t2026_49.bin` (the track of one week), `pending.bin` (a finished run that is not inked yet), `k*.bin` (a run that was kept
-but not inked).
+`t2026_49.bin` (the track of one week), `going.bin` (the run on its way, saved each 30 s), `pending.bin` (a finished run
+that is not inked yet), `others.bin` (the list of the newest 20 kept runs), `k*.bin` (the track of a kept run).
 
 ## Things to change easily
 
 - `kOtherDaysCount` in `Service.hpp`: `false` means that only a run on a Saturday is inked.
+- `kSaveMs` and `kAwayMs` in `Service.cpp`: how often a run is saved, and how long the watch can be off before the app asks.
 - `kFinishM`, `kNearlyM`, `kAskFromMs`, `kLostMs` in `Run.hpp`: the limits for the finish and for a lost GPS.
 
 ## Test

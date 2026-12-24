@@ -99,6 +99,12 @@ void Run::start(uint32_t now, const Track *course, Geo courseStart, uint16_t gue
     }
 }
 
+void Run::resume(uint32_t now, uint32_t elapsed, const Track *course)
+{
+    mStart = now - elapsed;
+    mCourse = course && course->n > 1 ? course : nullptr;
+}
+
 float Run::pace() const
 {
     return mLive > 300 && mFixAt ? mLive / mFixAt : kFullM / mGuessMs;

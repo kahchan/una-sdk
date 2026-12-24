@@ -133,6 +133,8 @@ private:
             send(Act::TARGET, static_cast<uint16_t>(mSnap.rowSecs[mSnap.row] + way * kTargetStep));
         } else if (mSnap.stage == Stage::IDLE && (mScene == Scene::HOME || mScene == Scene::WEEK)) {
             step(way, kMonth);
+        } else if (mSnap.stage == Stage::IDLE && mScene == Scene::KEPT && mAt + way >= 0) {
+            openKept(mAt + way);
         } else if (mSnap.stage == Stage::IDLE && mScene == Scene::ENTER_ID) {
             turnDigit(way);
         }
@@ -151,6 +153,8 @@ private:
             case Scene::EMPTY:
                 if (key == OPEN) {
                     send(Act::BEGIN);
+                } else if (key == UP) {
+                    openKept(0);
                 } else if (key == DOWN) {
                     mScene = *mSnap.id ? Scene::CODE : Scene::ENTER_ID;
                     enter();
@@ -159,7 +163,9 @@ private:
                 }
                 break;
             case Scene::HOME:
-                if (key == UP || key == DOWN) {
+                if (key == UP && mWeek == latest() && mKept.count) {
+                    openKept(0);   // past the last week
+                } else if (key == UP || key == DOWN) {
                     step(key == UP ? 1 : -1, 1);
                 } else if (key == BACK) {
                     if (mBrowsing) {
@@ -181,6 +187,15 @@ private:
                     step(key == UP ? 1 : -1, 1);
                 } else if (key == BACK) {
                     mScene = Scene::HOME;
+                }
+                break;
+            case Scene::KEPT:
+                if (key == UP) {
+                    openKept(mAt + 1);
+                } else if (key == DOWN && mAt > 0) {
+                    openKept(mAt - 1);
+                } else if (key == DOWN || key == BACK) {
+                    home();
                 }
                 break;
             case Scene::INK:
@@ -270,6 +285,18 @@ private:
         mScene = Scene::WEEK;
     }
 
+    // One of the runs that are not in the rosette; 0 is the newest.
+    void openKept(int i)
+    {
+        if (i >= mKept.count) {
+            return;
+        }
+        mAt = i;
+        mHasTrack = load(mKernel, Path::kept(mKept.run[i]).s, mTrack);
+        mScene = Scene::KEPT;
+        mDirty = true;
+    }
+
     void home()
     {
         mBrowsing = false;
@@ -304,6 +331,8 @@ private:
     {
         mState = State();
         load(mKernel, kStatePath, mState);
+        mKept = Kept();
+        load(mKernel, kKeptPath, mKept);
         mYear = Year();
         load(mKernel, Path::year(mSnap.slot.year).s, mYear);
         mYear.year = mSnap.slot.year;
@@ -462,7 +491,7 @@ private:
         const auto &s = *static_cast<CustomMessage::Snapshot *>(msg);
         const bool first = !mSynced, newStage = first || s.stage != mSnap.stage;
         const bool newFiles = first || s.files != mSnap.files || s.slot.year != mSnap.slot.year;
-        const bool inked = !first && s.inked != mSnap.inked;
+        const bool inked = !first && s.inked != mSnap.inked, kept = !first && s.kept != mSnap.kept;
         if (s.stage == Stage::RUN && s.split > mSnap.split && !first) {
             mSplitShown = true;
             mSplitAt = lv_tick_get();
@@ -480,6 +509,8 @@ private:
                 home();
                 if (inked && mWeek >= 0) {
                     mScene = Scene::INK;
+                } else if (kept) {
+                    openKept(0);
                 } else if (!(s.flags & CustomMessage::Snapshot::SEEN) && !mIntroSeen && mScene == Scene::EMPTY) {
                     mScene = Scene::INTRO;
                 }
@@ -508,13 +539,23 @@ private:
                 const Week &w = mWeek >= 0 ? mYear.week[mWeek] : mState.last;
                 v.secs = w.secs;
                 v.date = dateOf(w.day);
-                v.canStep = mWeek >= 0;
+                v.canStep = mWeek >= 0 || mKept.count;
+                v.hasKept = mKept.count;
                 static const char *const kActs[] = {"Start", "Code", "View"};
                 v.act = kActs[atHomeAct()];
                 if (mScene == Scene::WEEK) {
                     courseName(w.course, title);
                     v.title = title;
                     v.track = mHasTrack ? &mTrack.track : nullptr;
+                }
+                if (mScene == Scene::KEPT) {
+                    const KeptRun &r = mKept.run[mAt];
+                    std::snprintf(title, sizeof title, "%u.%u km", r.metres / 1000u, r.metres / 100u % 10);
+                    v.title = title;
+                    v.secs = r.secs;
+                    v.date = dateOf(r.day);
+                    v.track = mHasTrack ? &mTrack.track : nullptr;
+                    v.canStep = true;
                 }
                 v.id = mScene == Scene::ENTER_ID ? mId : mSnap.id;
                 v.digit = mDigit;
@@ -609,7 +650,7 @@ private:
     struct Held : CustomMessage::Snapshot {
         void take(const CustomMessage::Snapshot &s)
         {
-            stage = s.stage; flags = s.flags; files = s.files; inked = s.inked; slot = s.slot; today = s.today;
+            stage = s.stage; flags = s.flags; files = s.files; inked = s.inked; kept = s.kept; slot = s.slot; today = s.today;
             std::memcpy(id, s.id, sizeof id);
             std::memcpy(course, s.course, sizeof course);
             courseNumber = s.courseNumber; rowCount = std::min<uint8_t>(s.rowCount, 3); row = std::min<uint8_t>(s.row, 2);
@@ -628,11 +669,13 @@ private:
     State     mState;
     Year      mYear;
     TrackFile mTrack;
+    Kept      mKept;
     Held      mSnap;
 
     Scene    mScene = Scene::EMPTY;    // between two runs
     Scene    mShown = Scene::RUN;
     int      mWeek = kNoWeek;
+    int      mAt = 0;                  // the kept run on the screen
     char     mId[kIdMax + 1] = {};
     uint8_t  mDigit = 1;
     uint16_t mRimCourse = 0xFFFF;

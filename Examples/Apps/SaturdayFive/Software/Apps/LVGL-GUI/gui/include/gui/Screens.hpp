@@ -9,7 +9,7 @@
 // Every screen of the app, painted from plain values. No LVGL and no SDK, so Tests/screens_test.cpp draws them all.
 
 enum class Scene : uint8_t {
-    INTRO, EMPTY, HOME, WEEK, FINDING, NO_FIX, READY, RUN, SPLIT, STOP, ASK, SHORT, DONE, INK, CODE, NO_ID, ENTER_ID
+    INTRO, EMPTY, HOME, WEEK, KEPT, FINDING, NO_FIX, READY, RUN, SPLIT, STOP, ASK, SHORT, DONE, INK, CODE, NO_ID, ENTER_ID
 };
 
 struct Row { const char *name; uint16_t secs; };   // a rival to pick; 0 seconds: nobody
@@ -26,6 +26,7 @@ struct View {
     int         week = 0;          // the selected one
     Five::Date  date = {};
     bool        canStep = false;   // Up and Down have somewhere to go
+    bool        hasKept = false;   // there are runs that are not in the rosette
     float       play = 0;          // 0..1 through an animation
     const Five::Track *track = nullptr;
 
@@ -73,7 +74,7 @@ private:
     void centre(const View &v, bool withAct);
 
     void intro(const View &v);
-    void empty();
+    void empty(const View &v);
     void home(const View &v);
     void week(const View &v);
     void ready(const View &v);

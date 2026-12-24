@@ -99,6 +99,7 @@ int main(int, char **argv)
     for (int i = 0; i < 4; ++i) { v.scene = Scene::INTRO; v.play = (float[]){.12f, .35f, .55f, .95f}[i]; char n[] = "intro0"; n[5] += i; shot(n, v); }
     upTo(0);
     v.scene = Scene::EMPTY; shot("home0", v);
+    v.hasKept = true; shot("home0kept", v);
     upTo(50);
     v = View(); v.scene = Scene::HOME; v.week = 49; v.secs = 24 * 60 + 37; v.date = {2026, 12, 12}; v.act = "Start"; v.canStep = true; shot("home", v);
     v.scene = Scene::FINDING; v.play = 160 / 360.f; shot("gps", v);
@@ -126,6 +127,8 @@ int main(int, char **argv)
     v.week = 33; v.secs = 25 * 60 + 20; v.date = {2026, 8, 22}; v.act = "View"; shot("scroll", v);
     v.scene = Scene::WEEK; v.track = &first; v.title = "Porirua"; shot("week", v);
     v.track = &sGapTrack; shot("gapweek", v);
+    v.scene = Scene::KEPT; v.track = &first; v.title = "2.8 km"; v.secs = 926; shot("kept", v);
+    v.track = nullptr; shot("kept0", v);
     album.week[50] = &gapLine; sScreens.setAlbum(album);
     v.scene = Scene::HOME; v.week = 50; shot("gapink", v);
     v = View(); v.scene = Scene::CODE; v.id = "A0000000"; shot("code", v);

@@ -25,11 +25,20 @@ Registers read as a share of your own daily goals (from the watch settings). A r
 
 ## How it works
 
-- **A different watch each day, or your pick.** The face changes at local midnight, like picking a different watch from your watch box. The companion **Atelier Picker** app (`Examples/Apps/AtelierPicker`) shows each face full size: L1/L2 browse, R1 picks, R2 goes back, and "Rotate daily" returns to the roll. The two apps share the choice through the watch's `SharedData` folder.
+- **A different watch each day, or your pick.** The face changes at local midnight, like picking a different watch from your watch box. The companion **Atelier Picker** app (`Examples/Apps/AtelierPicker`) shows each face full size: L1/L2 browse, R1 picks, R2 goes back, and "Rotate daily" returns to the roll. With no key for 30 seconds the picker closes by itself, because its sample face shows a fixed 10:09. The two apps share the choice through the watch's `SharedData` folder.
 - **Made for this screen.** Every face is drawn for the 240 × 240, 64-colour display: hard edges, a pixel font for small text, odd-width hands that turn about one centre pixel.
 - **Eight faces in one small app.** The dials are stored as compressed colour runs (about 45 KB for all eight) and painted straight from that data, so nothing large sits in memory.
-- **Power.** The face updates once a minute and only listens to the sensors the current face shows.
+- **Power.** The face updates once a minute and only listens to the sensors the current face shows. Pilot asks for the altitude once a minute.
+- **No reading, no needle.** A needle stays hidden until its sensor gives a first reading for the face, so an old value never looks current. A sensor that does not connect is tried again each minute.
 
 Sensors: step counter, activity minutes and floors, daily heart-rate metrics (resting HR), battery level, altimeter.
 
-Built with LVGL and tested in the simulator on a Mac. The screenshots above are frames from the simulator.
+Built with LVGL and tested on a Mac, in the simulator and with host tests. Not tested on a watch. The screenshots above are frames from the simulator.
+
+## Tests
+
+`Tests/` runs the real service and the real screens of Atelier and Atelier Picker on a fake kernel with a virtual clock. It loses messages, refuses sensors and fails file reads. Set `UNA_SDK`, then run this from this folder:
+
+```bash
+cmake -S Tests -B /tmp/atelier-tests && cmake --build /tmp/atelier-tests -j && ctest --test-dir /tmp/atelier-tests --output-on-failure
+```

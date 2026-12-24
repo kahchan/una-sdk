@@ -42,7 +42,7 @@ inline int32_t localDay(const std::tm &t)
 // Each local day gets the next face in table order.
 inline uint8_t faceForDay(int32_t daysSinceEpoch, uint8_t count)
 {
-    return static_cast<uint8_t>(daysSinceEpoch % count);   // days since 1970 are positive
+    return static_cast<uint8_t>((daysSinceEpoch % count + count) % count);   // a reset clock behind UTC reads 1969
 }
 
 
@@ -99,7 +99,8 @@ inline bool writeFace(SDK::Interface::IFileSystem &fs, int32_t face)
         fs.remove(kTmpPath);
         return false;
     }
-    return fs.rename(kTmpPath, kPath);
+    fs.rename(kTmpPath, kPath);
+    return readFace(fs) == face;   // after a failed rename the temporary still holds the choice
 }
 
 } // namespace AtelierShared

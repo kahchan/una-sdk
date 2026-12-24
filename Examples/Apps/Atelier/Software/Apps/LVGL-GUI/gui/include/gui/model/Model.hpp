@@ -18,8 +18,10 @@ public:
 private:
     ModelListener*     mListener = nullptr;
     const SDK::Kernel& mKernel;
+    bool               mRefreshLost = false;
 
     void onStart() override {}
+    void onFrame() override { if (mRefreshLost) onResume(); }
     // The port already invalidates the screen on resume; this asks the service to re-send.
     void onResume() override;
     void onSuspend() override {}

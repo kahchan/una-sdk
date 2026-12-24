@@ -83,7 +83,7 @@ uint16_t permille(uint32_t value, uint32_t goal)
 // File value 0 = rotate, 1..N = fixed face in table order. No good read yet rotates.
 static_assert(AtelierShared::kMaxFace == CustomMessage::FACE_COUNT, "shared face range out of step with the table");
 
-uint8_t chooseFace(SDK::Kernel &kernel, const std::tm &local, int32_t &shared)
+uint8_t chooseFace(SDK::Kernel &kernel, const std::tm &local, int32_t &shared, bool &readFailed)
 {
 #ifdef ATELIER_SIM_SAMPLES
     if (const char *index = std::getenv("ATELIER_SIM_FACE")) {
@@ -92,7 +92,8 @@ uint8_t chooseFace(SDK::Kernel &kernel, const std::tm &local, int32_t &shared)
 #endif
     // The picker's choice wins; 0 there means rotate, chosen on purpose. A failed read keeps the last good value.
     const int32_t fromFile = AtelierShared::readFace(kernel.fs);
-    if (fromFile >= 0) {
+    readFailed = fromFile < 0;
+    if (!readFailed) {
         shared = fromFile;
     }
     if (shared == 0) {
@@ -123,7 +124,8 @@ void Service::run()
         std::tm local {};
         readLocalTime(local);
         const uint32_t now = mKernel.sys.getTimeMs();
-        if (localDay(local) != mDay || now - mFaceAt >= kPollMs) {
+        // The choice changes only while the picker is on screen, and the resume after it asks for a new read.
+        if (localDay(local) != mDay || (mReadFailed && now - mFaceAt >= kPollMs)) {
             updateFace(local);
         }
         if (now - mGoalAt >= kPollMs) {
@@ -132,6 +134,7 @@ void Service::run()
         const int32_t histKey = mDay * 1440 + local.tm_hour * 60 + local.tm_min;
         if (histKey != mHistKey) {
             mHistKey = histKey;
+            connectSources();   // once a minute, for a sensor that refused
             if (mStepHistN && usesSource(mFace, CustomMessage::SRC_STEPS_HOUR)) {   // the first sample comes from onSteps
                 pushStepSample();
             }
@@ -163,6 +166,7 @@ void Service::run()
         switch (msg->getType()) {
             case SDK::MessageType::COMMAND_APP_NOTIF_GUI_RUN:
                 guiStarted = true;
+                mFaceSent = mTimeSent = mValuesSent = false;   // whatever went out before now had no GUI to reach
                 refreshGoals();
                 break;
 
@@ -193,11 +197,13 @@ void Service::run()
                     SDK::SensorDataParser::Activity parser(batch[batch.size() - 1]);
                     if (parser.isDataValid()) {
                         mActive = parser.getDuration();
+                        mHaveActive = true;
                     }
                 } else if (mFloorSensor.matchesDriver(event->handle)) {
                     SDK::SensorDataParser::FloorCounter parser(batch[batch.size() - 1]);
                     if (parser.isDataValid()) {
                         mFloors = static_cast<uint32_t>(std::max<int32_t>(0, parser.getFloorsUp()));
+                        mHaveFloors = true;
                     }
                 } else if (mHrSensor.matchesDriver(event->handle)) {
                     SDK::SensorDataParser::HeartRateMetrics parser(batch[batch.size() - 1]);
@@ -254,7 +260,7 @@ bool Service::updateFace(const std::tm &local)
         mClimb = 0;   // a new local day; the daily step counter resets on its own
     }
     mDay = day;
-    const uint8_t wanted = chooseFace(mKernel, local, mShared);
+    const uint8_t wanted = chooseFace(mKernel, local, mShared, mReadFailed);
     if (!mFaceSet || wanted != mFace) {
         LOG_INFO("face %u -> %u\n", static_cast<unsigned>(mFace), static_cast<unsigned>(wanted));
         mFaceSet = true;
@@ -267,6 +273,7 @@ bool Service::updateFace(const std::tm &local)
 void Service::onSteps(uint32_t steps)
 {
     mSteps = steps;
+    mHaveSteps = true;
     // The counter dropped: it reset at midnight. Start the hour again from here.
     if (mStepHistN && steps < mStepHist[mStepHistN - 1]) {
         mStepHistN = 0;
@@ -291,7 +298,7 @@ void Service::pushStepSample()
 void Service::onAltitude(float metres)
 {
     constexpr float kClimbHysteresisM = 3.0f;
-    constexpr float kMaxRiseMps = 5.0f;
+    constexpr float kMaxRiseMps = 1.0f;   // samples come a minute apart, so this lets 63 m through at most
     const uint32_t now = mKernel.sys.getTimeMs();
     const float dt = (now - mAltAt) / 1000.0f;
     mAltAt = now;
@@ -313,25 +320,37 @@ void Service::setFace(uint8_t face)
 {
     disconnectAll();
     mFace = face;
-    mHaveAlt = false;   // the next reading becomes the climb baseline
+    // Readings from when a sensor was last connected are not current. The next altitude becomes the climb baseline.
+    mHaveSteps = mHaveActive = mHaveFloors = mHaveBattery = mHaveAlt = false;
+    mRestingHr = 0;
     mStepHistN = 0;   // samples taken while another face was up would span a gap
-    // Subscribe only to what the face draws: an unused subscription costs power for nothing.
-    for (CustomMessage::Source src : CustomMessage::kFaceSources[face]) {
-        switch (src) {
-            case CustomMessage::SRC_STEPS:
-            case CustomMessage::SRC_STEPS_HOUR: mStepSensor.connect(); break;
-            case CustomMessage::SRC_ACTIVE:     mActiveSensor.connect(); break;
-            case CustomMessage::SRC_FLOORS:     mFloorSensor.connect(); break;
-            case CustomMessage::SRC_RHR:        mHrSensor.connect(); break;
-            case CustomMessage::SRC_BATTERY:    mBatterySensor.connect(); break;
-            case CustomMessage::SRC_ALT_MOD:
-            case CustomMessage::SRC_CLIMB:      mAltSensor.connect(); break;
-            default: break;
-        }
-    }
+    connectSources();
     // A Face message is always followed by everything the new face shows.
     mFaceSent = mTimeSent = mValuesSent = false;
     refreshGoals();
+}
+
+// Subscribes only to what the face draws: an unused subscription costs power for nothing.
+void Service::connectSources()
+{
+    auto connect = [](SDK::Sensor::Connection &sensor) {
+        if (!sensor.isConnected()) {
+            sensor.connect();
+        }
+    };
+    for (CustomMessage::Source src : CustomMessage::kFaceSources[mFace]) {
+        switch (src) {
+            case CustomMessage::SRC_STEPS:
+            case CustomMessage::SRC_STEPS_HOUR: connect(mStepSensor); break;
+            case CustomMessage::SRC_ACTIVE:     connect(mActiveSensor); break;
+            case CustomMessage::SRC_FLOORS:     connect(mFloorSensor); break;
+            case CustomMessage::SRC_RHR:        connect(mHrSensor); break;
+            case CustomMessage::SRC_BATTERY:    connect(mBatterySensor); break;
+            case CustomMessage::SRC_ALT_MOD:
+            case CustomMessage::SRC_CLIMB:      connect(mAltSensor); break;
+            default: break;
+        }
+    }
 }
 
 void Service::refreshGoals()
@@ -356,8 +375,8 @@ void Service::publishTime(const std::tm &local)
     if (mTimeSent && h == mHour && m == mMinute && d == mMday) {
         return;
     }
-    mHour = h; mMinute = m; mMday = d; mTimeSent = true;
-    SDK::send_msg<CustomMessage::Time>(mKernel, h, m, d);
+    mHour = h; mMinute = m; mMday = d;
+    mTimeSent = SDK::send_msg<CustomMessage::Time>(mKernel, h, m, d);   // a failed send goes out again on the next wake
 }
 
 void Service::publishFace()
@@ -365,23 +384,25 @@ void Service::publishFace()
     if (mFaceSent) {
         return;
     }
-    mFaceSent = true;
-    SDK::send_msg<CustomMessage::Face>(mKernel, mFace);
+    mFaceSent = SDK::send_msg<CustomMessage::Face>(mKernel, mFace);
 }
 
 void Service::publishValues()
 {
     using namespace CustomMessage;
+    if (!mFaceSent) {
+        return;   // these belong to the new face, and the GUI drops them when that face arrives
+    }
     uint32_t value[SRC_COUNT] = {}, goal[SRC_COUNT] = {};
     bool known[SRC_COUNT] = {};
-    value[SRC_STEPS] = mSteps;           goal[SRC_STEPS] = mGoalSteps;      known[SRC_STEPS] = mStepSensor.isConnected();
-    value[SRC_ACTIVE] = mActive;         goal[SRC_ACTIVE] = mGoalActive;    known[SRC_ACTIVE] = mActiveSensor.isConnected();
-    value[SRC_FLOORS] = mFloors;         goal[SRC_FLOORS] = mGoalFloors;    known[SRC_FLOORS] = mFloorSensor.isConnected();
+    value[SRC_STEPS] = mSteps;           goal[SRC_STEPS] = mGoalSteps;      known[SRC_STEPS] = mHaveSteps;
+    value[SRC_ACTIVE] = mActive;         goal[SRC_ACTIVE] = mGoalActive;    known[SRC_ACTIVE] = mHaveActive;
+    value[SRC_FLOORS] = mFloors;         goal[SRC_FLOORS] = mGoalFloors;    known[SRC_FLOORS] = mHaveFloors;
     value[SRC_RHR] = mRestingHr;         known[SRC_RHR] = mRestingHr > 0;   // 0 bpm means no reading
     value[SRC_BATTERY] = mBattery;       goal[SRC_BATTERY] = 100;           known[SRC_BATTERY] = mHaveBattery;
     // Newest minus oldest sample; the sample count grows to 61 after start, with no history before it.
     value[SRC_STEPS_HOUR] = mStepHistN ? mSteps - mStepHist[0] : 0;
-    goal[SRC_STEPS_HOUR] = 1000;         known[SRC_STEPS_HOUR] = mStepSensor.isConnected();
+    goal[SRC_STEPS_HOUR] = 1000;         known[SRC_STEPS_HOUR] = mHaveSteps;
     // The altitude wraps every 1000 m so the needle never sticks at 12.
     value[SRC_ALT_MOD] = ((mAlt % 1000) + 1000) % 1000;
     goal[SRC_ALT_MOD] = 1000;            known[SRC_ALT_MOD] = mHaveAlt;
@@ -421,11 +442,10 @@ void Service::publishValues()
         return;
     }
     std::copy(p, p + 3, mSentValues);
-    mValuesSent = true;
 #ifdef ATELIER_SIM_SAMPLES
     LOG_INFO("values -> %u %u %u permille (steps %lu/%lu battery %lu hour %lu alt %ld climb %lu)\n",
              (unsigned)p[0], (unsigned)p[1], (unsigned)p[2], (unsigned long)value[SRC_STEPS], (unsigned long)goal[SRC_STEPS],
              (unsigned long)value[SRC_BATTERY], (unsigned long)value[SRC_STEPS_HOUR], (long)mAlt, (unsigned long)value[SRC_CLIMB]);
 #endif
-    SDK::send_msg<Values>(mKernel, p[0], p[1], p[2]);
+    mValuesSent = SDK::send_msg<Values>(mKernel, p[0], p[1], p[2]);
 }

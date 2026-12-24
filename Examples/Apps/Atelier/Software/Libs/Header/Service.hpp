@@ -17,7 +17,7 @@ public:
         , mFloorSensor(SDK::Sensor::Type::FLOOR_COUNTER_DAILY)
         , mHrSensor(SDK::Sensor::Type::HEART_RATE_METRICS_DAILY)
         , mBatterySensor(SDK::Sensor::Type::BATTERY_LEVEL)
-        , mAltSensor(SDK::Sensor::Type::ALTIMETER) {}
+        , mAltSensor(SDK::Sensor::Type::ALTIMETER, 60000) {}   // ms; its default is a wake every second
 
     void run();
 
@@ -26,6 +26,7 @@ private:
     void onSteps(uint32_t steps);
     void onAltitude(float metres);
     void pushStepSample();
+    void connectSources();
     void disconnectAll();
     void setFace(uint8_t face);
     void publishTime(const std::tm &local);
@@ -47,8 +48,8 @@ private:
     uint8_t                 mHour = 0, mMinute = 0, mMday = 0;
     bool                    mValuesSent = false;
     uint16_t                mSentValues[3] = {};
-    // Zero is a real value, so only these two need a flag; the other sources are "known" while their sensor is connected.
-    bool                    mHaveBattery = false, mHaveAlt = false;
+    // Zero is a real value, so each source is "known" from its first sample since the face came up.
+    bool                    mHaveSteps = false, mHaveActive = false, mHaveFloors = false, mHaveBattery = false, mHaveAlt = false;
     uint32_t                mSteps = 0, mActive = 0, mFloors = 0, mBattery = 0;
     int32_t                 mAlt = 0;
     // Today's climb: positive altitude changes since local midnight, lost if the app restarts.
@@ -64,6 +65,7 @@ private:
     uint32_t                mFaceAt = 0;
     int32_t                 mDay = 0;
     int32_t                 mShared = -1;   // last good ../SharedData/atelier.json face; -1 = not set
+    bool                    mReadFailed = false;   // the last read of that file gave no face
 };
 
 #endif // SERVICE_HPP

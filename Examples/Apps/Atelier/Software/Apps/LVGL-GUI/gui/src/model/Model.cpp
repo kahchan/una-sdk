@@ -16,7 +16,8 @@ Model::Model()
 
 void Model::onResume()
 {
-    SDK::send_msg<CustomMessage::Refresh>(mKernel);
+    // The service reads the picker's choice again only when it gets this, so a failed send is tried on each frame.
+    mRefreshLost = !SDK::send_msg<CustomMessage::Refresh>(mKernel);
 }
 
 bool Model::customMessageHandler(SDK::MessageBase* msg)

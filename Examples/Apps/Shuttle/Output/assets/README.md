@@ -23,6 +23,7 @@ New Year fitness goals fail because progress is invisible. Shuttle makes it meas
 - The face is a vintage track stopwatch: a level register at 12, a shuttle register at 6, and a lane-pacer sweep hand.
 - Sensors: heart rate (optional; the app works without a reading).
 - Mark out your own 20 m course with two lines. No GPS needed, so it works indoors.
-- Buttons: R1 starts, L2 marks a miss, hold R2 to stop, L1 opens History.
+- Buttons: R1 starts, L2 marks a miss, hold R2 to stop, L1 opens History. A press of R2 cancels the count-in.
+- The app closes by itself when you do not use it. A running test stays open.
 
 Built with the UNA SDK. Source: [`Examples/Apps/Shuttle`](../../).

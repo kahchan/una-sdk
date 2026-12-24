@@ -2,6 +2,7 @@
 
 #include "Commands.hpp"
 
+#include <algorithm>
 #include <cstdlib>
 #include <initializer_list>
 #include <ctime>
@@ -20,6 +21,10 @@ namespace {
 constexpr uint32_t kStartupGraceMs = 5000;
 constexpr uint32_t kIdleMs = 60000;
 constexpr uint32_t kBacklightMs = 5000;   // the SDK has no "default" timeout; this is what the Running app uses
+constexpr uint32_t kSuspendMs = 30000;    // a test off screen for this long has no runner
+constexpr uint32_t kRetryMs = 1000;       // a full message pool: try the light and the snapshot again
+constexpr uint32_t kHrRetryMs = 5000;
+constexpr uint32_t kHrClearMs = 500;      // connect() blocks for up to 200 ms, so it needs this much time before a beep
 using Effect = SDK::Message::RequestVibroPlay::Effect;
 
 // The app's own folder. rename() will not replace, so a save goes tmp -> remove old -> rename, and a load falls back to tmp.
@@ -35,12 +40,28 @@ void Service::run()
 
     while (true) {
         drain();
+        if (mSuspended && mTest.active() && mKernel.sys.getTimeMs() - mSuspendedAt >= kSuspendMs) {
+            endTest();
+            endSounds();
+        }
+        light();
+        if (mUnsent) {
+            snapshot();
+        }
+        retryHr();
 
         const uint32_t now = mKernel.sys.getTimeMs();
         uint32_t wait = kIdleMs;
         if (mTest.active()) {
             const int32_t due = static_cast<int32_t>(mTest.nextDueMs() - now);
             wait = due > 0 ? static_cast<uint32_t>(due) : 0;
+            if (mSuspended) {
+                const uint32_t gone = now - mSuspendedAt;
+                wait = std::min(wait, gone < kSuspendMs ? kSuspendMs - gone : 0);
+            }
+        }
+        if (mUnsent || lightWanted() != mBacklightHeld) {
+            wait = std::min(wait, kRetryMs);
         }
         if (!mGui) {
             const uint32_t elapsed = now - startTime;
@@ -63,7 +84,8 @@ void Service::run()
                 SDK::Sensor::DataBatch batch(event->data, event->count, event->stride);
                 for (uint16_t i = 0; i < batch.size(); ++i) {
                     SDK::SensorDataParser::HeartRate p(batch[i]);
-                    if (p.isDataValid() && p.getBpm() > mPeakHr) {
+                    // Trust 1-3 is what the Running app accepts.
+                    if (p.getTrustLevel() >= 1.f && p.getTrustLevel() <= 3.f && p.getBpm() > mPeakHr) {
                         mPeakHr = p.getBpm() > 255.f ? 255 : static_cast<uint8_t>(p.getBpm());
                     }
                 }
@@ -74,11 +96,22 @@ void Service::run()
         drain();
         const uint32_t at = mKernel.sys.getTimeMs();
         if (type == SDK::MessageType::COMMAND_APP_STOP || type == SDK::MessageType::COMMAND_APP_NOTIF_GUI_STOP) {
+            mGui = false;
+            endTest();
             mHr.disconnect();
-            if (mBacklightHeld) {
-                backlight(false);
-            }
+            light();
             return;
+        }
+        if (type == CustomMessage::SUSPEND) {
+            if (!mSuspended) {
+                mSuspended = true;
+                mSuspendedAt = at;
+                mAtSuspend = mTest;
+            }
+            continue;
+        }
+        if (type == SDK::MessageType::COMMAND_APP_NOTIF_GUI_RUN || SDK::isApplicationSpecificMessage(type)) {
+            mSuspended = false;   // every other GUI message comes from a GUI on screen
         }
         if (type == SDK::MessageType::COMMAND_APP_NOTIF_GUI_RUN) {
             mGui = true;
@@ -101,9 +134,7 @@ void Service::run()
             mTest.start(at);
             mPeakHr = 0;
             drain();   // fires COUNT 5 at once, so the first snapshot has count 5
-            if (!mHr.isConnected()) {
-                mHr.connect();   // after the buzz: two blocking round trips
-            }
+            connectHr();   // after the buzz: two blocking round trips
         } else if (type == CustomMessage::MISS) {
             const auto r = mTest.miss(at);
             if (r == Shuttle::Test::FIRST_MISS) {
@@ -112,6 +143,8 @@ void Service::run()
             } else if (r == Shuttle::Test::OUT) {
                 endSounds();
                 snapshot();
+            } else if (mTest.state() == Shuttle::Test::RUNNING) {
+                vibro(Effect::BUZZ_1_100);   // rejected: too far from a beep, or this line is already marked
             }
         } else if (type == CustomMessage::STOP) {
             const bool wasRunning = mTest.state() == Shuttle::Test::RUNNING;
@@ -164,15 +197,54 @@ void Service::drain()
     }
 }
 
-// Held from the count-in until the result shows; every state change passes through snapshot().
-void Service::backlight(bool hold)
+// Ends a test that lost its screen. Off screen, the score is the one at the suspend: nobody could mark a miss after it.
+void Service::endTest()
 {
+    if (!mTest.active()) {
+        return;
+    }
+    if (mSuspended) {
+        mTest = mAtSuspend;
+    }
+    mTest.stop();
+    snapshot();
+}
+
+// Held from the count-in until the result shows, while the GUI is on screen. mBacklightHeld changes only when the
+// message is out, so the loop repeats a failed one.
+void Service::light()
+{
+    const bool hold = lightWanted();
+    if (hold == mBacklightHeld) {
+        return;
+    }
     auto m = SDK::make_msg<SDK::Message::RequestBacklightSet>(mKernel);
-    if (m) {
+    if (!m) {
+        return;
+    }
+    m->brightness = 100;
+    m->autoOffTimeoutMs = hold ? 0 : kBacklightMs;
+    if (m.send()) {
         mBacklightHeld = hold;
-        m->brightness = 100;
-        m->autoOffTimeoutMs = hold ? 0 : kBacklightMs;
-        m.send();
+    }
+}
+
+void Service::connectHr()
+{
+    mHrTriedAt = mKernel.sys.getTimeMs();
+    mHrUsed = true;
+    if (!mHr.isConnected()) {
+        mHr.connect();
+    }
+}
+
+// Costs no wake-up of its own: the beeps wake the loop often enough.
+void Service::retryHr()
+{
+    const uint32_t now = mKernel.sys.getTimeMs();
+    if (mTest.active() && !mHr.isConnected() && now - mHrTriedAt >= kHrRetryMs
+        && static_cast<int32_t>(mTest.nextDueMs() - now) >= static_cast<int32_t>(kHrClearMs)) {
+        connectHr();
     }
 }
 
@@ -254,12 +326,12 @@ void Service::snapshot()
                       static_cast<uint8_t>(t.tm_mday), mTest.scoreLevel(), mTest.scoreShuttle(), mPeakHr});
         saveHistory();
     }
-    if (mTest.active() != mBacklightHeld) {
-        if (!mTest.active()) {
-            mHr.disconnect();
-        }
-        backlight(mTest.active());
+    if (!mTest.active() && mHrUsed) {
+        mHrUsed = false;
+        mHr.disconnect();
     }
+    light();
+    mUnsent = mGui;
     if (!mGui) {
         return;
     }
@@ -285,7 +357,7 @@ void Service::snapshot()
         m->vo2Tenths = static_cast<int16_t>(mTest.vo2Tenths());
         m->peakHr = mPeakHr;
     }
-    m.send();
+    mUnsent = !m.send();
 }
 
 void Service::endSounds()

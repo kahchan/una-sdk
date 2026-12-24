@@ -11,7 +11,7 @@ struct GlyphStyle { const char* chars; const Glyph* g; int16_t dy; };   // g[i] 
 struct ShuttleAssets {
     Sprite dial[5];                        // ready, count-in, run, result, history
     uint8_t regX, regY; Sprite reg[9];     // shuttle register, 7 + index ticks
-    uint8_t nameX, nameY; Sprite name[2];  // SHUTTLE, 1 MISS
+    uint8_t nameX, nameY; Sprite name[3];  // SHUTTLE, 1 MISS, HOLD TO STOP
     uint8_t digitX, digitY; Sprite digit[5];   // 1..5
     GlyphStyle big, metres, vo2;           // result
     GlyphStyle histDate, histLs, histVo2;  // history rows: Tamzen 7x14, grey date, black L-S and HR, red VO2max; dx from the left edge

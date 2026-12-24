@@ -8,7 +8,7 @@ set(APP_TYPE "Utility")
 set(DEV_ID "UNA")
 # Placeholder: the real App ID comes from the store
 set(APP_ID "E86A7B51729C37DE")
-set(BUILD_VERSION "0.1.0")
+set(BUILD_VERSION "0.2.0")
 set(RESOURCES_PATH "${CMAKE_CURRENT_SOURCE_DIR}/../../../Resources")
 set(OUTPUT_PATH "${CMAKE_CURRENT_SOURCE_DIR}/../../../Output")
 set(LIBS_PATH "${CMAKE_CURRENT_SOURCE_DIR}/../../Libs")

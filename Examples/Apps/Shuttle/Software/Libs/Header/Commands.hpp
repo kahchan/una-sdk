@@ -23,6 +23,7 @@ constexpr SDK::MessageType::Type STOP     = 0x00000012;
 constexpr SDK::MessageType::Type REFRESH  = 0x00000013;
 constexpr SDK::MessageType::Type RESET    = 0x00000014;
 constexpr SDK::MessageType::Type HISTORY_REQ = 0x00000015;
+constexpr SDK::MessageType::Type SUSPEND  = 0x00000016;   // off screen; every other message means on screen again
 
 /// The whole test state; the GUI keeps no logic of its own. The shuttle times are relative to the
 /// service's clock at send time, so the GUI adds its own receipt time and shares no clock.
@@ -59,6 +60,7 @@ struct Stop    : public SDK::MessageBase { Stop()    : SDK::MessageBase(STOP) {}
 struct Refresh : public SDK::MessageBase { Refresh() : SDK::MessageBase(REFRESH) {} };
 struct Reset   : public SDK::MessageBase { Reset()   : SDK::MessageBase(RESET) {} };
 struct HistoryReq : public SDK::MessageBase { HistoryReq() : SDK::MessageBase(HISTORY_REQ) {} };
+struct Suspend : public SDK::MessageBase { Suspend() : SDK::MessageBase(SUSPEND) {} };
 
 } // namespace CustomMessage
 

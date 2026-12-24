@@ -23,7 +23,11 @@ private:
     void buzz(const Note *notes, uint8_t count);
     void vibro(SDK::Message::RequestVibroPlay::Effect effect);
     void endSounds();
-    void backlight(bool hold);
+    void endTest();
+    bool lightWanted() const { return mTest.active() && !mSuspended; }
+    void light();
+    void connectHr();
+    void retryHr();
     void loadHistory();
     void saveHistory();
 
@@ -35,6 +39,12 @@ private:
     bool           mSaved = false;   // this DONE is already in the history
     bool           mGui = false;
     bool           mBacklightHeld = false;
+    bool           mUnsent = false;  // the GUI missed the last snapshot
+    bool           mSuspended = false;
+    uint32_t       mSuspendedAt = 0;
+    Shuttle::Test  mAtSuspend;       // the test as the runner last saw it
+    bool           mHrUsed = false;  // connect() was called, so the sensor may be on even if it reported a failure
+    uint32_t       mHrTriedAt = 0;
 };
 
 #endif // SERVICE_HPP

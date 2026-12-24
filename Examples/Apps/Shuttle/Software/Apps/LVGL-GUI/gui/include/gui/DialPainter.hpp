@@ -9,6 +9,7 @@ struct DialView {
     uint8_t screen = DIAL_READY;
     uint8_t shuttles = 7;     // run: shuttles in this level, 7-15
     uint8_t warning = 0;      // run: 1 MISS
+    uint8_t hint = 0;         // run: HOLD TO STOP, in place of the name
     uint8_t count = 1;        // count-in: 1-5
     char score[8] = "";       // result: "L-S", metres, VO2max, peak HR
     char metres[8] = "";

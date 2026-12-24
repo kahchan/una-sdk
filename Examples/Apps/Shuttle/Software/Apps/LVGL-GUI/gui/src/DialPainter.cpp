@@ -81,7 +81,7 @@ void drawCb(lv_event_t* e)
     paintSprite(layer, clip, kAssets.dial[v.screen], 0, 0);
     if (v.screen == DIAL_RUN) {
         paintSprite(layer, clip, kAssets.reg[v.shuttles - 7], kAssets.regX, kAssets.regY);
-        paintSprite(layer, clip, kAssets.name[v.warning], kAssets.nameX, kAssets.nameY);
+        paintSprite(layer, clip, kAssets.name[v.hint ? 2 : v.warning], kAssets.nameX, kAssets.nameY);
     } else if (v.screen == DIAL_COUNTIN) {
         paintSprite(layer, clip, kAssets.digit[v.count - 1], kAssets.digitX, kAssets.digitY);
     } else if (v.screen == DIAL_RESULT) {

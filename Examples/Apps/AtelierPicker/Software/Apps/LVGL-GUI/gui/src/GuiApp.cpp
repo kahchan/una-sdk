@@ -12,7 +12,9 @@
 #include "SDK/GUI/Button.hpp"
 #include "SDK/GUI/LVGL/Buttons.hpp"
 #include "SDK/GUI/LVGL/Draw.hpp"
+#include "SDK/Interfaces/IGuiLifeCycleCallback.hpp"
 #include "SDK/Kernel/KernelProviderGUI.hpp"
+#include "SDK/Port/LVGL/LvglPort.hpp"
 
 #define LOG_MODULE_PRX      "Picker"
 #define LOG_MODULE_LEVEL    LOG_LEVEL_INFO
@@ -26,6 +28,7 @@ namespace {
 constexpr int kChoices = AtelierShared::kMaxFace + 1;
 static_assert(kChoices == 9, "labels.cpp declares nine labels");
 constexpr int32_t kLabelCentreY = 200;
+constexpr uint32_t kIdleMs = 30000;   // a full-size face with a fixed 10:09 must not stay up and pass for the time
 
 // The design's sample values, per face, as the Values channels (see kFaceSources).
 constexpr uint16_t kSample[CustomMessage::FACE_COUNT][3] = {
@@ -39,7 +42,7 @@ constexpr uint16_t kSample[CustomMessage::FACE_COUNT][3] = {
     { 340, 180, 0 },   // Pilot: altitude 340 m, climb 180 m
 };
 
-class Picker
+class Picker : public SDK::Interface::IGuiLifeCycleCallback
 {
 public:
     Picker()
@@ -56,6 +59,9 @@ public:
 
         const int32_t current = AtelierShared::readFace(mKernel.fs);
         mIndex = current < 0 ? 0 : current;
+        mIdle = lv_timer_create([](lv_timer_t *t) { static_cast<Picker *>(lv_timer_get_user_data(t))->mKernel.sys.exit(); },
+                                kIdleMs, this);
+        SDK::LVGL::Port::GetInstance().setAppLifeCycleCallback(this);
 #ifdef ATELIER_SIM_SAMPLES
         if (const char *start = std::getenv("ATELIER_PICKER_START")) {
             mIndex = std::atoi(start) % kChoices;
@@ -72,6 +78,9 @@ public:
     lv_obj_t *root() const { return mScreen.root(); }
 
 private:
+    // Time passes while suspended, so without this the picker would close as soon as it came back.
+    void onResume() override { lv_timer_reset(mIdle); }
+
     static void keyCb(lv_event_t *e)
     {
         static_cast<Picker *>(lv_event_get_user_data(e))->onKey(static_cast<uint8_t>(lv_event_get_key(e)));
@@ -80,6 +89,7 @@ private:
     void onKey(uint8_t code)
     {
         namespace Btn = SDK::GUI::Button;
+        lv_timer_reset(mIdle);
         switch (code) {
             case Btn::L1:
                 mIndex = (mIndex + kChoices - 1) % kChoices;
@@ -135,6 +145,7 @@ private:
     MainScreen         mScreen;
     SDK::LVGL::Buttons mButtons;
     lv_obj_t          *mLabel = nullptr;
+    lv_timer_t        *mIdle = nullptr;
     lv_image_dsc_t     mLabelDsc {};
     int                mIndex = 0;
 };

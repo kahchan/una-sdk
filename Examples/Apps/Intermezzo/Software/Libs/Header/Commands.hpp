@@ -17,9 +17,10 @@ constexpr SDK::MessageType::Type SNAPSHOT = 0x00000001;
 constexpr SDK::MessageType::Type GO        = 0x00000010;
 constexpr SDK::MessageType::Type LATER     = 0x00000011;
 constexpr SDK::MessageType::Type SWAP_LOOK = 0x00000012;
+constexpr SDK::MessageType::Type REFRESH   = 0x00000014;   // back on screen: push a snapshot
 constexpr SDK::MessageType::Type SET_WINDOW = 0x00000013;   // GUI --> Service: SetWindow
 
-enum Flags : uint8_t { F_PROMPT = 1, F_SNOOZED = 2, F_BURST = 4 };
+enum Flags : uint8_t { F_PROMPT = 1, F_SNOOZED = 2, F_BURST = 4, F_NODATA = 8 };
 
 struct Day {
     uint8_t  log[36];   // 144 cells, 2 bits each (Engine::log)

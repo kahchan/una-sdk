@@ -207,7 +207,7 @@ void numbers(lv_layer_t* layer, const lv_area_t& clip)
     std::snprintf(buf, sizeof buf, "%u", summary ? sn.longestMin : sn.sitMin);
     line(h ? kBig76Font : kBigFont, buf, h ? kBlack : !summary && sn.sitMin >= 30 ? kAmber : kWhite);
 
-    line(kTinyFont, summary ? "LONGEST SIT AT WORK, MIN" : "MIN SITTING", h ? kBlack : kGrey);
+    line(kTinyFont, summary ? "LONGEST SIT AT WORK, MIN" : sn.flags & CustomMessage::F_NODATA ? "NO MOVEMENT DATA" : "MIN SITTING", h ? kBlack : kGrey);
     if (h) {
         fill(layer, kBrown, 60, y, 179, y);
         y += 1 + kGap;
@@ -294,8 +294,9 @@ void flow(lv_layer_t* layer, const lv_area_t& clip, bool burst)
         std::snprintf(buf, sizeof buf, "%u:%02u", static_cast<unsigned>(left / 60), static_cast<unsigned>(left % 60));
         text(layer, clip, kBig52Font, buf, 40, h ? kBlack : kWhite);
         text(layer, clip, kTinyFont, "LEFT", 98 + kTinyDy, dim);
-        std::snprintf(buf, sizeof buf, "%u STEPS", sn.steps);
+        std::snprintf(buf, sizeof buf, sn.steps ? "%u STEPS" : "MOVE ANY WAY", sn.steps);
         text(layer, clip, kTinyFont, buf, 150 + kTinyDy, dim);
+        text(layer, clip, kTinyFont, "BACK", 169 + kTinyDy, dim, 214);
     } else {
         std::snprintf(buf, sizeof buf, "%u", sn.sitMin);
         text(layer, clip, kBig52Font, buf, 34, h ? kBlack : kAmber);

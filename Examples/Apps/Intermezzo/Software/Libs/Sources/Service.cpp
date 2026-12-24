@@ -4,8 +4,10 @@
 #include "SDK/Messages/MessageGuard.hpp"
 #include "SDK/Messages/MessageTypes.hpp"
 #include "SDK/Messages/SensorLayerMessages.hpp"
+#include "SDK/SensorLayer/DataParsers/SensorDataParserAccelerometer.hpp"
 #include "SDK/SensorLayer/DataParsers/SensorDataParserActivityRecognition.hpp"
 #include "SDK/SensorLayer/DataParsers/SensorDataParserStepCounter.hpp"
+#include "SDK/SensorLayer/DataParsers/SensorDataParserTouch.hpp"
 #include "SDK/SensorLayer/SensorDataBatch.hpp"
 
 #include <algorithm>
@@ -26,6 +28,7 @@ namespace {
 
 constexpr uint32_t kIdleMs = 60000;
 constexpr uint32_t kBurstMs = 10000;
+constexpr uint32_t kStuckMs = 180000;   // "walking" this long without a step is a stuck sensor
 constexpr char kDayFile[] = "intermezzo.bin";
 constexpr char kDayTmp[] = "intermezzo.tmp";
 constexpr char kLookFile[] = "look.bin";
@@ -51,7 +54,7 @@ struct Saved {
     intermezzo::Engine engine;
 };
 static_assert(std::is_trivially_copyable<Saved>::value, "saved as raw bytes");
-constexpr uint8_t kSavedVersion = 1;
+constexpr uint8_t kSavedVersion = 2;
 
 #ifdef INTERMEZZO_SIM
 // INTERMEZZO_SIM_TIME=HH:MM start clock, INTERMEZZO_SIM_SPEED=N fake seconds per real second,
@@ -63,6 +66,8 @@ constexpr uint8_t kSavedVersion = 1;
 // INTERMEZZO_SIM_WINDOW=from,to,every sets the prompt window at start (quarter-hours; not saved, only a SET_WINDOW writes window.bin),
 // INTERMEZZO_SIM_COMPLY_DELAY=N makes the sample person start the walk N s after a Due (default 0),
 // INTERMEZZO_SIM_KEY=1|2 (GUI) presses R1 (go) or R2 (later) each time a prompt opens,
+// INTERMEZZO_SIM_FAULT=dead (no sensor reports), steps (only the step counter works), jumps (only the accelerometer
+// sees the break) or stuck (always walking, no steps) changes what the sample day's sensors report,
 // INTERMEZZO_SIM_CREDIT=0 turns lunch credit off (the day_test and replay.py parity setting).
 uint32_t simSpeed()
 {
@@ -73,7 +78,7 @@ uint32_t simSpeed()
     return speed;
 }
 
-uint32_t simSec(uint32_t realSec, uint32_t ms)
+uint32_t simSec(uint32_t realSec, uint32_t ms, uint32_t &day)
 {
     static uint32_t start = 0, base = 0;
     static bool known = false;
@@ -84,7 +89,15 @@ uint32_t simSec(uint32_t realSec, uint32_t ms)
         const char *s = std::getenv("INTERMEZZO_SIM_TIME");
         start = s && std::sscanf(s, "%d:%d", &h, &m) == 2 ? h * 3600 + m * 60 : realSec;
     }
-    return static_cast<uint32_t>((start + uint64_t(ms - base) * simSpeed() / 1000) % 86400);
+    const uint32_t sec = start + uint64_t(ms - base) * simSpeed() / 1000;
+    day += sec / 86400;
+    return sec % 86400;
+}
+
+bool simFault(const char *name)
+{
+    const char *s = std::getenv("INTERMEZZO_SIM_FAULT");
+    return s && std::strcmp(s, name) == 0;
 }
 
 bool simDay() { return std::getenv("INTERMEZZO_SIM_DAY") != nullptr; }
@@ -114,15 +127,131 @@ Service::Now Service::now()
     std::tm l {};
     localtime_r(&t, &l);
     uint32_t sec = l.tm_hour * 3600 + l.tm_min * 60 + l.tm_sec;
-#ifdef INTERMEZZO_SIM
-    sec = simSec(sec, mKernel.sys.getTimeMs());
-#endif
+    uint32_t day = (l.tm_year + 1900) * 10000 + (l.tm_mon + 1) * 100 + l.tm_mday;
     uint8_t weekday = (l.tm_wday + 6) % 7;
 #ifdef INTERMEZZO_SIM
+    sec = simSec(sec, mKernel.sys.getTimeMs(), day);
     if (simDay()) weekday = 0;
 #endif
-    return {sec, weekday,
-            static_cast<uint32_t>((l.tm_year + 1900) * 10000 + (l.tm_mon + 1) * 100 + l.tm_mday)};
+    return {sec, weekday, day};
+}
+
+// Every length of time comes from here. The wall clock can change (phone sync, time zone), so it only picks the cell, window and date.
+uint32_t Service::nowMs()
+{
+#ifdef INTERMEZZO_SIM
+    return mKernel.sys.getTimeMs() * simSpeed();
+#else
+    return mKernel.sys.getTimeMs();
+#endif
+}
+
+Activity Service::activity(uint32_t ms) const
+{
+    if (!mSeen || !mWorn) {
+        return Activity::NoData;
+    }
+    const bool moving = mActivity == Activity::Walking || mActivity == Activity::Running;
+    if (moving && mStepMs && ms - mStepMs > kStuckMs && ms - mActivityMs > kStuckMs) {
+        return Activity::Still;
+    }
+    return mActivity;
+}
+
+void Service::connectSensors(uint32_t ms)
+{
+    // A lost reply can leave the sensor sending while isConnected() is false, so the retry is paced and keeps the count.
+    if (!mEngine.burstOn) {
+        if (mAccelMs) mAccelSensor.disconnect();
+        mAccelMs = 0;
+    } else if (!mAccelSensor.isConnected() && (!mAccelMs || ms - mAccelMs >= kBurstMs)) {
+        if (!mAccelMs) mMotion = {};
+        mAccelMs = ms ? ms : 1;
+        mAccelSensor.connect();
+    }
+    if (mConnectMs && ms - mConnectMs < kIdleMs) {
+        return;
+    }
+    mConnectMs = ms ? ms : 1;
+    // Period 0 and latency 0 leave the rate to the driver, as UNA's clockfaces do.
+    const auto retry = [](SDK::Sensor::Connection &sensor, const char *name) {
+        if (!sensor.isConnected() && !sensor.connect()) LOG_INFO("%s sensor not available\n", name);
+    };
+    retry(mActivitySensor, "activity");
+    retry(mStepSensor, "step");
+    retry(mTouchSensor, "touch");
+}
+
+void Service::onSensor(const SDK::Message::Sensor::EventData &event)
+{
+    SDK::Sensor::DataBatch batch(event.data, event.count, event.stride);
+    if (batch.size() == 0) {
+        return;
+    }
+    const uint32_t ms = nowMs();
+    const auto last = batch[batch.size() - 1];
+    if (mActivitySensor.matchesDriver(event.handle)) {
+        SDK::SensorDataParser::ActivityRecognition p(last);
+        if (p.isDataValid()) {
+            mActivity = static_cast<Activity>(std::min<uint32_t>(static_cast<uint32_t>(p.getID()), static_cast<uint32_t>(Activity::Unknown)));
+            mActivityMs = ms;
+            mSeen = true;
+        }
+    } else if (mStepSensor.matchesDriver(event.handle)) {
+        SDK::SensorDataParser::StepCounter p(last);
+        if (p.isDataValid()) {
+            const uint32_t count = p.getStepCount();
+            if (mHaveSteps && count > mStepCount) {   // a lower count is a counter that restarted
+                mSteps += count - mStepCount;
+                mBurstSteps += count - mStepCount;
+                mStepMs = ms ? ms : 1;
+                mWorn = true;   // a touch sensor that missed the strap must not silence the app
+            }
+            mStepCount = count;
+            mHaveSteps = mSeen = true;
+        }
+    } else if (mTouchSensor.matchesDriver(event.handle)) {
+        SDK::SensorDataParser::Touch p(last);
+        if (p.isDataValid()) {
+            mWorn = p.isTouched();
+        }
+    } else if (mAccelSensor.matchesDriver(event.handle)) {
+        for (uint16_t i = 0; i < batch.size(); ++i) {
+            float x, y, z;
+            if (SDK::SensorDataParser::Accelerometer(batch[i]).getXYZ(x, y, z)) {
+                mMotion.add(x, y, z, ms);
+            }
+        }
+    }
+}
+
+void Service::tick(const Now &n, uint32_t ms)
+{
+    const uint32_t dt = (ms - mTickMs) / 1000;
+#ifdef INTERMEZZO_SIM
+    if (simDay()) {
+        const bool walk = simActivity(n.sec, mWalkFrom, mWalkUntil) == Activity::Walking;
+        mSeen = !simFault("dead");
+        mActivity = simFault("stuck") || (walk && !simFault("steps") && !simFault("jumps")) ? Activity::Walking : Activity::Still;
+        if (simFault("stuck") && !mStepMs) mStepMs = 1;   // a step counter that worked once
+        if (walk && simFault("steps")) mSteps += dt * 17 / 10;
+        if (walk && simFault("jumps")) mMotion.ms += dt * 1000;
+        mBurstSteps += mSteps;
+    }
+#endif
+    mTicked = activity(ms);
+    const uint8_t ev = mEngine.tick({n.sec, n.weekday, n.day, dt, mTicked, mSteps, mMotion.ms / 1000});
+    mTickMs += dt * 1000;
+    mSteps = 0;
+    mMotion.ms %= 1000;
+    onEvents(ev);
+
+    const uint32_t cell = n.sec / 600;
+    if (cell != mCell) {
+        mCell = cell;
+        save();
+    }
+    if (mGuiUp && (mEngine.burstOn || n.sec < mPushedAt || n.sec - mPushedAt >= 60)) push();
 }
 
 void Service::run()
@@ -142,8 +271,9 @@ void Service::run()
         mEngine = intermezzo::Engine();
         mEngine.rules = rules;
         mEngine.window = win;
-        for (uint32_t t = 0; t < now().sec; t += 10) {
-            if (mEngine.tick(t, 0, simActivity(t, mWalkFrom, mWalkUntil)) & intermezzo::Due) {
+        const Now n = now();
+        for (uint32_t t = 0; t < n.sec; t += 10) {
+            if (mEngine.tick({t, 0, n.day, 10, simActivity(t, mWalkFrom, mWalkUntil)}) & intermezzo::Due) {
                 mWalkFrom = t;
                 mWalkUntil = t + 130;
                 LOG_INFO("backfill due %u\n", t);
@@ -151,32 +281,32 @@ void Service::run()
         }
     }
 #endif
-    // ACTIVITY_RECOGNITION reports changes; period 0 and latency 0 leave the rate to the driver (the docs give no units).
-    if (!mActivitySensor.connect()) {
-        LOG_INFO("ACTIVITY_RECOGNITION not available\n");
-    }
-
+    mTickMs = nowMs();
+    bool first = true;
     while (true) {
         const Now n = now();
+        const uint32_t ms = nowMs();
         mSec = n.sec;
         mDay = n.day;
         mWeekday = n.weekday;
+        const auto interval = [&] {
+            uint32_t i = mEngine.burstOn ? kBurstMs : mEngine.window.contains(n.sec, n.weekday) ? kIdleMs : (600 - n.sec % 600) * 1000;
 #ifdef INTERMEZZO_SIM
-        if (simDay()) mActivity = simActivity(n.sec, mWalkFrom, mWalkUntil);
+            if (simDay() && mEngine.prompt) i = kBurstMs;   // no sensor event wakes the loop when the sample person starts walking
 #endif
-        onEvents(mEngine.tick(n.sec, n.weekday, mActivity));
-
-        const uint32_t cell = n.sec / 600;
-        if (cell != mCell) {
-            mCell = cell;
-            save();
+            return i;
+        };
+        // A sensor event wakes the loop early. Steps come in often, so they wait for 10 s; a new activity does not.
+        const uint32_t since = ms - mTickMs;
+        if (first || since >= interval() || (since >= kBurstMs && (mSteps || mMotion.ms)) || activity(ms) != mTicked) {
+            first = false;
+            tick(n, ms);
         }
-        if (mGuiUp && (mEngine.burstOn || n.sec < mPushedAt || n.sec - mPushedAt >= 60)) push();
+        connectSensors(ms);
 
-        const bool in = mEngine.window.contains(n.sec, n.weekday);
-        uint32_t wait = mEngine.burstOn ? kBurstMs : in ? kIdleMs : (600 - n.sec % 600) * 1000;
+        const uint32_t used = ms - mTickMs, whole = interval();
+        uint32_t wait = whole > used ? whole - used : 1;
 #ifdef INTERMEZZO_SIM
-        if (simDay() && mEngine.prompt) wait = kBurstMs;   // no sensor event wakes the loop when the sample person starts walking
         wait = std::max<uint32_t>(1, wait / simSpeed());
 #endif
         SDK::MessageBase *msg;
@@ -201,42 +331,33 @@ void Service::run()
                 mGuiUp = false;
                 break;
 
-            case SDK::MessageType::EVENT_SENSOR_LAYER_DATA: {
-                auto *event = static_cast<SDK::Message::Sensor::EventData *>(msg);
-                SDK::Sensor::DataBatch batch(event->data, event->count, event->stride);
-                if (batch.size() == 0) {
-                    break;
-                }
-                if (mActivitySensor.matchesDriver(event->handle)) {
-                    SDK::SensorDataParser::ActivityRecognition p(batch[batch.size() - 1]);
-                    if (p.isDataValid()) {
-                        mActivity = static_cast<Activity>(static_cast<uint8_t>(p.getID()));
-                    }
-                } else if (mStepSensor.matchesDriver(event->handle)) {
-                    SDK::SensorDataParser::StepCounter p(batch[batch.size() - 1]);
-                    if (p.isDataValid()) {
-                        if (!mHaveStepBase) {
-                            mHaveStepBase = true;
-                            mStepBase = p.getStepCount();
-                        }
-                        mBurstSteps = p.getStepCount() - mStepBase;
-                    }
-                }
-            } break;
+            case SDK::MessageType::EVENT_SENSOR_LAYER_DATA:
+#ifdef INTERMEZZO_SIM
+                if (simDay()) break;   // the sample day is the sensor
+#endif
+                onSensor(*static_cast<SDK::Message::Sensor::EventData *>(msg));
+                break;
 
             case CustomMessage::GO:
-                if (mEngine.prompt) onEvents(mEngine.go(mSec));
+                if (mEngine.prompt) {
+                    mSteps = 0;   // steps before GO are not part of the break
+                    onEvents(mEngine.go((nowMs() - mTickMs) / 1000));
+                }
                 break;
 
             case CustomMessage::LATER: {
                 const bool was = mEngine.snoozed;
-                const uint8_t ev = mEngine.later(mSec);
+                const uint8_t ev = mEngine.later((nowMs() - mTickMs) / 1000);
                 if (!was && mEngine.snoozed) {
                     vibro("later", kLater);
                 }
                 onEvents(ev);
                 push();
             } break;
+
+            case CustomMessage::REFRESH:
+                push();
+                break;
 
             case CustomMessage::SWAP_LOOK:
                 mLook ^= 1;
@@ -268,6 +389,8 @@ void Service::run()
     save();
     mActivitySensor.disconnect();
     mStepSensor.disconnect();
+    mTouchSensor.disconnect();
+    mAccelSensor.disconnect();
 }
 
 template <size_t N>
@@ -308,15 +431,10 @@ void Service::onEvents(uint8_t ev)
     }
     if (ev & BurstStart) {
         vibro("burst start", kStart);
-        mHaveStepBase = false;
         mBurstSteps = 0;
-        mStepSensor.connect();
     }
     if (ev & BurstDone) {
         vibro("burst done", kDone);
-    }
-    if (!mEngine.burstOn && (ev & (BurstDone | Closed))) {
-        mStepSensor.disconnect();
     }
     push();
 }
@@ -346,9 +464,10 @@ void Service::push()
     msg->d.taken = e.taken;
     msg->d.steps = mBurstSteps;
 #ifdef INTERMEZZO_SIM
-    if (simDay()) msg->d.steps = e.filled * 14;   // the mock has no step counter
+    if (simDay() && !simFault("steps") && !simFault("jumps")) msg->d.steps = e.filled * 14;   // the mock has no step counter
 #endif
-    msg->d.flags = (e.prompt ? CustomMessage::F_PROMPT : 0) | (e.snoozed ? CustomMessage::F_SNOOZED : 0) | (e.burstOn ? CustomMessage::F_BURST : 0);
+    msg->d.flags = (e.prompt ? CustomMessage::F_PROMPT : 0) | (e.snoozed ? CustomMessage::F_SNOOZED : 0) | (e.burstOn ? CustomMessage::F_BURST : 0) |
+                   (mTicked == Activity::NoData ? CustomMessage::F_NODATA : 0);
     msg->d.filled = e.burstOn ? e.filled : 0;
     msg->d.weekday = mWeekday;
     msg->d.look = mLook;

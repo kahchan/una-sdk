@@ -1,0 +1,23 @@
+{
+  "manifest_version": 1,
+  "type": [
+    "utility"
+  ],
+  "name": "Ambush",
+  "icon": "Resources/icon_60x60.png",
+  "binary": "Ambush_0.1.0.uapp",
+  "appVersion": "0.1.0",
+  "minKernelVersion": "1.4.0",
+  "requiredHardware": [],
+  "stravaExport": false,
+  "description": "Interval training with no plan to follow. Set a time from 8 minutes to 4 hours and start moving. After the warm-up, Ambush picks its moments: one long buzz means go hard, two short ones mean ease off. You never know when the next one comes. Each burst leaves a red mark on the dial, hollow if your heart rate did not get high enough, so every session ends as its own picture.",
+  "id": "0000000000000001",
+  "supportsLaps": false,
+  "supportsDistance": false,
+  "supportsTrack": false,
+  "supportsHeartbeat": false,
+  "supportsElevation": false,
+  "supportsStep": false,
+  "supportsSpeed": "none",
+  "customMeasures": []
+}

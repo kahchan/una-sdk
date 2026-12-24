@@ -1,0 +1,83 @@
+{
+  "manifest_version": 1,
+  "type": [
+    "utility"
+  ],
+  "name": "Saturday Five",
+  "icon": "Resources/icon_60x60.png",
+  "binary": "SaturdayFive_0.1.0.uapp",
+  "appVersion": "0.1.0",
+  "minKernelVersion": "1.4.0",
+  "requiredHardware": [
+    "GPS"
+  ],
+  "stravaExport": false,
+  "description": "Run 5 km every Saturday and fill the year. Race last week, your best time on the course or a target. After the finish, the route you ran is inked into this year's rosette. Your ID is on the watch as a code to scan.",
+  "id": "0000000000000005",
+  "supportsLaps": false,
+  "supportsDistance": false,
+  "supportsTrack": false,
+  "supportsHeartbeat": false,
+  "supportsElevation": false,
+  "supportsStep": false,
+  "supportsSpeed": "none",
+  "customMeasures": [],
+  "configFile": "app_config.json",
+  "configFields": [
+    {
+      "id": "runnerId",
+      "type": "string",
+      "label": "Your ID",
+      "description": "The letter A and your number. The watch shows it as a code after a run.",
+      "default": "",
+      "minLength": 0,
+      "maxLength": 9,
+      "pattern": "(A[0-9]{1,8})?",
+      "validationMessage": "The letter A and up to 8 digits."
+    },
+    {
+      "id": "course1",
+      "type": "string",
+      "label": "Name of course 1",
+      "description": "The first course you ran with the app.",
+      "default": "",
+      "minLength": 0,
+      "maxLength": 12,
+      "pattern": "[A-Za-z0-9 ]*",
+      "validationMessage": "Up to 12 letters, digits and spaces."
+    },
+    {
+      "id": "course2",
+      "type": "string",
+      "label": "Name of course 2",
+      "description": "The second course you ran with the app.",
+      "default": "",
+      "minLength": 0,
+      "maxLength": 12,
+      "pattern": "[A-Za-z0-9 ]*",
+      "validationMessage": "Up to 12 letters, digits and spaces."
+    },
+    {
+      "id": "course3",
+      "type": "string",
+      "label": "Name of course 3",
+      "description": "The third course you ran with the app.",
+      "default": "",
+      "minLength": 0,
+      "maxLength": 12,
+      "pattern": "[A-Za-z0-9 ]*",
+      "validationMessage": "Up to 12 letters, digits and spaces."
+    },
+    {
+      "id": "course4",
+      "type": "string",
+      "label": "Name of course 4",
+      "description": "The fourth course you ran with the app.",
+      "default": "",
+      "minLength": 0,
+      "maxLength": 12,
+      "pattern": "[A-Za-z0-9 ]*",
+      "validationMessage": "Up to 12 letters, digits and spaces."
+    }
+  ]
+}
